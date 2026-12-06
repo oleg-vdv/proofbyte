@@ -93,7 +93,7 @@ export const PATTERNS: CryptoPattern[] = [
     id: 'tls-legacy-protocol',
     algorithm: 'Legacy TLS protocol',
     primitive: 'protocol',
-    regex: /ssl_protocols\s+[^;]*TLSv1(?:\.[01])?\b|SSLv[3]|SSLProtocol\s+[^#\n]*TLSv1(?:\.[01])?\b/,
+    regex: /ssl_protocols\s+[^;]*TLSv1(?:\.[01])?\b(?!\.\d)|SSLv[3]|SSLProtocol\s+[^#\n]*TLSv1(?:\.[01])?\b(?!\.\d)/,
     quantumVulnerable: true,
     recommendation: 'Require TLS 1.3; plan hybrid key exchange with ML-KEM-768',
   },
