@@ -1,0 +1,19 @@
+# Migration assistant
+
+The assistant creates a draft for a confirmed asset in a ProofByte repository inventory. Build with `npm ci && npm run build` and use the resulting `pqc-radar` CLI.
+
+```sh
+pqc-radar scan ./project --mode hybrid --evidence inventory.json
+pqc-radar assist inventory.json --asset '<asset ID>' --output draft.json
+pqc-radar assist-review draft.json --reviewer 'reviewer-name' --decision approve --note 'Compatibility investigation approved' --output review.json
+```
+
+Find the asset identifier in the inventory's `occurrences` array. The draft links the observed locations to registry guidance, primary standards, compatibility checks and a rollback plan. For a verified Node.js MD5 or SHA-1 digest it can show a SHA-256 code example. Consider all consumers and persisted values before editing the implementation. Other operations produce a protocol or design review. For example, RSA with unknown purpose requires additional evidence before selecting a replacement.
+
+The review command records an operator-supplied decision and a SHA-256 digest of the draft's JSON representation. Approval authorizes the proposal for the team's review workflow. The reviewed artifact still records verification as `not-executed`. The CLI never applies a change or runs tests on the inventoried project. Run compatibility and migration tests independently and retain actual results in your release workflow. Draft and review output files must be new paths.
+
+## Offline and local model modes
+
+By default the CLI uses deterministic rules with no network calls. Use `--ollama-model <installed-model>` to let a locally running Ollama model prioritize the checklist. The built-in adapter contacts only `127.0.0.1:11434`, rejects redirects and transmits only allowlisted algorithm and purpose labels plus predefined check identifiers. Source code, paths, owner data, keys and free-form evidence stay outside the model request. The model can reorder known checks. The assistant retains all required checks and constructs explanations, sources and code examples from local rules.
+
+Other adapters can implement the typed `AssistantProvider` interface. The CLI exposes only the offline rules and fixed local Ollama adapter. Review artifacts are local records with self-reported reviewer names. Organizational identity and signed approvals require integration with a trusted review system.
