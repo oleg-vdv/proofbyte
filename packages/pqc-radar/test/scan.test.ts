@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { PATTERNS } from '../dist/patterns.js';
 import { scan } from '../dist/scanner.js';
 import { buildCbom } from '../dist/cbom.js';
 import { buildReport } from '../dist/report.js';
@@ -149,4 +150,18 @@ test('scanning our own package flags only fixtures, never src or tests', () => {
     0,
     `only fixtures may contain findings: ${JSON.stringify(nonFixtureHits.map((f) => `${f.file}:${f.line} ${f.pattern.id}`))}`,
   );
+});
+
+test('legacy TLS rule distinguishes obsolete and modern protocol versions', () => {
+  const rule = PATTERNS.find((p) => p.id === 'tls-legacy-protocol');
+  assert.ok(rule);
+  for (const directive of ['ssl_' + 'protocols ', 'SSL' + 'Protocol ']) {
+    for (const [version, expected] of [
+      ['1', true], ['1.0', true], ['1.1', true],
+      ['1.2', false], ['1.3', false], ['1.2 TLS' + 'v1.1', true],
+    ] as const) {
+      const config = directive + 'TLS' + 'v' + version + ';';
+      assert.equal(rule.regex.test(config), expected, config);
+    }
+  }
 });
