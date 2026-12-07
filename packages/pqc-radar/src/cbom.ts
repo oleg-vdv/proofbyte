@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { ScanResult } from './scanner.ts';
 
-const TOOL_VERSION = '0.1.0';
+const TOOL_VERSION = '0.2.0';
+const PRIMITIVES: Record<string, string> = {
+  'public-key-encryption': 'pke', signature: 'signature', 'key-agreement': 'key-agree',
+  hash: 'hash', UNKNOWN: 'unknown',
+};
 
 /**
  * Build a CycloneDX 1.6 CBOM: one cryptographic-asset component per detected
@@ -10,6 +14,7 @@ const TOOL_VERSION = '0.1.0';
 export function buildCbom(result: ScanResult): object {
   const byAlgorithm = new Map<string, typeof result.findings>();
   for (const finding of result.findings) {
+    if (finding.pattern.algorithm === 'UNKNOWN') continue;
     const key = finding.pattern.algorithm;
     const bucket = byAlgorithm.get(key) ?? [];
     bucket.push(finding);
@@ -20,19 +25,18 @@ export function buildCbom(result: ScanResult): object {
     type: 'cryptographic-asset',
     'bom-ref': `crypto/${findings[0].pattern.id}`,
     name: algorithm,
-    cryptoProperties: {
+    cryptoProperties: findings[0].pattern.primitive === 'protocol' ? { assetType: 'protocol' } : {
       assetType: 'algorithm',
       algorithmProperties: {
-        primitive: findings[0].pattern.primitive,
-        executionEnvironment: 'software-plain-ram',
-        nistQuantumSecurityLevel: 0,
-        quantumVulnerable: findings[0].pattern.quantumVulnerable,
+        primitive: algorithm === 'ML-KEM' ? 'kem' : PRIMITIVES[findings[0].pattern.primitive] ?? 'unknown',
       },
     },
+    properties: [{ name: 'proofbyte:quantum-vulnerable-candidate', value: String(findings[0].pattern.quantumVulnerable) }],
     evidence: {
       occurrences: findings.map((f) => ({
         location: f.file,
         line: f.line,
+        additionalContext: f.evidence ? `${f.evidence.status} (${f.evidence.confidence})` : 'Candidate (LOW)',
       })),
     },
   }));
@@ -45,8 +49,9 @@ export function buildCbom(result: ScanResult): object {
       cryptoProperties: {
         assetType: 'related-crypto-material',
       },
-      evidence: { occurrences: [{ location: material.file }] },
-    } as (typeof components)[number]);
+      properties: [],
+      evidence: { occurrences: [{ location: material.file, line: 0, additionalContext: 'File type inferred from extension' }] },
+    });
   }
 
   return {

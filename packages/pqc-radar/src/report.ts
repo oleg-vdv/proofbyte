@@ -1,69 +1,64 @@
+import { buildEvidence } from './evidence.ts';
 import type { Finding, ScanResult } from './scanner.ts';
 
-export function buildReport(result: ScanResult): string {
-  const vulnerable = result.findings.filter((f) => f.pattern.quantumVulnerable);
-  const legacy = result.findings.filter((f) => !f.pattern.quantumVulnerable);
+function code(value: string): string {
+  const safe = value.replace(/[\u0000-\u001f\u007f]/g, ' ');
+  const fence = '`'.repeat(1 + Math.max(0, ...(safe.match(/`+/g) ?? []).map((run) => run.length)));
+  return fence + ' ' + safe + ' ' + fence;
+}
 
-  const lines: string[] = [
-    '# Post-Quantum Readiness Report',
+export function buildReport(result: ScanResult): string {
+  const { uniqueAssets, occurrences } = buildEvidence(result);
+  const lines = [
+    '# Post-Quantum Readiness Report', '',
+    `Scanned **${result.scannedFiles}** files in ${code(result.root)} using **${result.mode ?? 'fast'}** mode.`,
     '',
-    `Scanned **${result.scannedFiles}** files in \`${result.root}\`.`,
-    '',
-    `| Category | Count |`,
-    `|---|---|`,
-    `| Quantum-vulnerable findings | ${vulnerable.length} |`,
-    `| Legacy-weak findings (MD5/SHA-1) | ${legacy.length} |`,
-    `| Cryptographic material files | ${result.materials.length} |`,
+    '| Category | Count |', '|---|---:|',
+    `| Inventory groups | ${uniqueAssets} |`,
+    `| Finding occurrences | ${result.findings.length} |`,
+    `| Statically verified occurrences | ${occurrences.filter((item) => item.status === 'Statically verified').length} |`,
+    `| Quantum-vulnerable or legacy protocol occurrences | ${result.findings.filter((f) => f.pattern.quantumVulnerable).length} |`,
+    `| Legacy hash occurrences | ${result.findings.filter((f) => f.pattern.legacyWeak).length} |`,
+    `| Cryptographic material paths | ${result.materials.length} |`, '',
+    'Text candidates require review. Statically verified calls identify source-level API usage and do not establish runtime execution or deployment risk.',
     '',
   ];
-
-  if (result.findings.length === 0 && result.materials.length === 0) {
-    lines.push('No cryptographic assets detected by the v0 pattern engine.');
-    lines.push('');
-    lines.push(
-      '> Note: absence of findings is not proof of absence — run the deep engine (planned) before signing off.',
-    );
-    return lines.join('\n');
+  if (result.coverage) {
+    const { patternFiles, semanticFiles, configurationFiles, unsupportedFiles } = result.coverage;
+    lines.push(`Coverage: ${patternFiles} pattern, ${semanticFiles} semantic, ${configurationFiles} configuration and ${unsupportedFiles} unsupported files. Pattern and configuration counts can overlap.`, '');
   }
-
+  if (result.diagnostics?.length) {
+    lines.push('## Coverage diagnostics', '');
+    for (const { file, reason } of result.diagnostics) lines.push(`- ${code(file)} · ${reason}`);
+    lines.push('');
+  }
   const grouped = new Map<string, Finding[]>();
-  for (const f of result.findings) {
-    const bucket = grouped.get(f.pattern.algorithm) ?? [];
-    bucket.push(f);
-    grouped.set(f.pattern.algorithm, bucket);
+  for (const finding of result.findings) {
+    const key = finding.pattern.algorithm;
+    const bucket = grouped.get(key) ?? [];
+    bucket.push(finding);
+    grouped.set(key, bucket);
   }
-
-  lines.push('## Findings by algorithm', '');
+  if (grouped.size) lines.push('## Findings by algorithm', '');
+  else lines.push('No algorithm findings within the selected coverage.', '');
   for (const [algorithm, findings] of grouped) {
-    const p = findings[0].pattern;
-    lines.push(`### ${algorithm}${p.quantumVulnerable ? ' ⚠️ quantum-vulnerable' : ''}`);
-    lines.push('');
-    lines.push(`**Migration:** ${p.recommendation}`);
-    lines.push('');
-    for (const f of findings) {
-      lines.push(`- \`${f.file}:${f.line}\` — \`${f.snippet}\``);
+    lines.push(`### ${algorithm}`, '', `**Migration:** ${findings[0].pattern.recommendation}`, '');
+    for (const { file, line, evidence } of findings) {
+      const range = evidence && evidence.endLine > line ? `${line}–${evidence.endLine}` : line;
+      const bits = typeof evidence?.keySize === 'number' ? ` · ${evidence.keySize} bits` : '';
+      lines.push(`- ${code(`${file}:${range}`)} · ${evidence?.status ?? 'Candidate'} · ${evidence?.confidence ?? 'LOW'}${bits}`);
     }
     lines.push('');
   }
-
-  if (result.materials.length > 0) {
+  if (result.materials.length) {
     lines.push('## Cryptographic material files', '');
-    lines.push('Review key sizes and algorithms of these artifacts:');
-    lines.push('');
-    for (const m of result.materials) {
-      lines.push(`- \`${m.file}\``);
-    }
+    for (const { file } of result.materials) lines.push(`- ${code(file)}`);
     lines.push('');
   }
-
-  lines.push('## Regulatory context', '');
-  lines.push(
-    '- **US EO 14412 / CNSA 2.0** — PQC required for new national-security acquisitions from 2027; CBOM named explicitly.',
-    '- **UK NCSC** — full cryptographic discovery and migration plan due by 2028.',
-    '- **EU** — member states start PQC transition from end of 2026.',
-    '',
-    'This report and the accompanying CycloneDX CBOM are the discovery artifacts those mandates ask for.',
+  lines.push('## Migration references', '',
+    '- ML-KEM for key establishment ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final))',
+    '- ML-DSA and SLH-DSA for signatures ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final))',
+    '- [ProofByte migration guide](https://github.com/oleg-vdv/proofbyte/blob/main/docs/PQC_MIGRATION_GUIDE.md)',
   );
-
   return lines.join('\n');
 }

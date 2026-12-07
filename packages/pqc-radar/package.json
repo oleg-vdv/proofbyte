@@ -23,13 +23,13 @@
   ],
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "tsc && node --test test/scan.test.ts test/tls.test.ts",
-    "test": "node --test test/scan.test.ts test/tls.test.ts",
+    "prepublishOnly": "tsc && npm test",
+    "test": "node --test test/scan.test.ts test/tls.test.ts test/evidence.test.ts",
     "dev": "node src/index.ts"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
-    "@types/node": "^26.6.4"
+    "@types/node": "^26.6.4",
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=22"
@@ -42,5 +42,8 @@
     "cryptography",
     "compliance",
     "security"
-  ]
+  ],
+  "dependencies": {
+    "typescript-ast": "npm:typescript@5.9.3"
+  }
 }

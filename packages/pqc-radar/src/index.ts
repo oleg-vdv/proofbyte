@@ -4,16 +4,19 @@ import { resolve } from 'node:path';
 import { buildCbom } from './cbom.ts';
 import { buildReport } from './report.ts';
 import { buildSarif } from './sarif.ts';
-import { scan } from './scanner.ts';
+import { scan, type ScanMode } from './scanner.ts';
+import { buildEvidence } from './evidence.ts';
 import { checkTlsEndpoint, formatTlsResult, parseEndpoint } from './tls.ts';
 
 const USAGE = `pqc-radar — cryptographic inventory & post-quantum migration report
 
 Usage:
-  pqc-radar scan <path> [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
+  pqc-radar scan <path> [--mode fast|deep|hybrid] [--evidence <file>] [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
   pqc-radar scan-tls <host[:port]> [more hosts...] [--json <file>] [--fail-on-findings]
 
 scan options:
+  --mode <mode>        Fast text, deep JS/TS, or hybrid discovery (default: fast)
+  --evidence <file>    Write evidence and coverage diagnostics as JSON
   --cbom <file>        Write CycloneDX 1.6 CBOM JSON to <file>
   --report <file>      Write human-readable Markdown report to <file>
   --sarif <file>       Write SARIF 2.1.0 log to <file> (GitHub code scanning)
@@ -69,13 +72,33 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const target = resolve(rest[0]);
+  let mode: ScanMode = 'fast';
+  let evidencePath: string | undefined;
   let cbomPath: string | undefined;
   let reportPath: string | undefined;
   let sarifPath: string | undefined;
   let failOnFindings = false;
 
   for (let i = 1; i < rest.length; i++) {
-    switch (rest[i]) {
+    const option = rest[i];
+    if (['--cbom', '--report', '--sarif', '--evidence', '--mode'].includes(option) &&
+        (!rest[i + 1] || rest[i + 1].startsWith('--'))) {
+      process.stderr.write(`Missing value for ${option}\n`);
+      return 2;
+    }
+    switch (option) {
+      case '--evidence':
+        evidencePath = rest[++i];
+        break;
+      case '--mode': {
+        const requested = rest[++i];
+        if (requested !== 'fast' && requested !== 'deep' && requested !== 'hybrid') {
+          process.stderr.write('Expected scan mode fast, deep or hybrid\n');
+          return 2;
+        }
+        mode = requested;
+        break;
+      }
       case '--cbom':
         cbomPath = rest[++i];
         break;
@@ -94,16 +117,23 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
-  const result = scan(target);
+  const result = scan(target, mode);
   const vulnerable = result.findings.filter((f) => f.pattern.quantumVulnerable);
 
   console.log(
     `pqc-radar: scanned ${result.scannedFiles} files — ` +
-      `${vulnerable.length} quantum-vulnerable, ` +
-      `${result.findings.length - vulnerable.length} legacy-weak, ` +
+      `${vulnerable.length} quantum-vulnerable or legacy protocol occurrences, ` +
+      `${result.findings.filter((f) => f.pattern.legacyWeak).length} legacy hash occurrences, ` +
       `${result.materials.length} crypto-material files`,
   );
 
+  if (result.diagnostics?.length) {
+    console.error(`pqc-radar: ${result.diagnostics.length} coverage diagnostics`);
+  }
+  if (evidencePath) {
+    writeFileSync(evidencePath, JSON.stringify(buildEvidence(result), null, 2));
+    console.log(`Evidence written to ${evidencePath}`);
+  }
   if (cbomPath) {
     writeFileSync(cbomPath, JSON.stringify(buildCbom(result), null, 2));
     console.log(`CBOM written to ${cbomPath}`);
@@ -116,11 +146,18 @@ async function main(argv: string[]): Promise<number> {
     writeFileSync(sarifPath, JSON.stringify(buildSarif(result), null, 2));
     console.log(`SARIF written to ${sarifPath}`);
   }
-  if (!cbomPath && !reportPath && !sarifPath) {
+  if (!cbomPath && !reportPath && !sarifPath && !evidencePath) {
     process.stdout.write(buildReport(result) + '\n');
   }
 
+  if (result.diagnostics?.some((item) => item.file === '.' && (item.reason.startsWith('Cannot') || item.reason.startsWith('Target must'))) ||
+      (failOnFindings && result.diagnostics?.some((item) => item.reason !== 'Symbolic link skipped'))) return 2;
   return failOnFindings && vulnerable.length > 0 ? 1 : 0;
 }
 
-main(process.argv.slice(2)).then((code) => process.exit(code));
+main(process.argv.slice(2)).then((code) => {
+  process.exitCode = code;
+}).catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 2;
+});

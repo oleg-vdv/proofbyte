@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { buildEvidence } from '../dist/evidence.js';
+import { scan } from '../dist/scanner.js';
+
+const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+function project(t: import('node:test').TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'proofbyte-evidence-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return { root, write: (name: string, text: string) => writeFileSync(join(root, name), text) };
+}
+
+test('resolves named aliases, multiline arguments, constant options and same-line occurrences', (t) => {
+  const { root, write } = project(t);
+  const first = "import { generateKeyPairSync as pair } from 'node:crypto';\n";
+  const body = "const f = pair; const bits = 2048; const algorithm = 'rsa';\nf(\nalgorithm, { modulusLength: bits, publicExponent: 65537 });\nf(algorithm, { modulusLength: bits }); f(algorithm, { modulusLength: bits });";
+  write('main.ts', first + body);
+  const result = buildEvidence(scan(root, 'hybrid'));
+  assert.equal(result.uniqueAssets, 1);
+  assert.equal(result.occurrences.length, 3);
+  assert.deepEqual(result.occurrences.map((item) => [item.algorithm, item.keySize, item.library, item.confidence, item.status]),
+    Array(3).fill(['RSA', 2048, 'node:crypto', 'HIGH', 'Statically verified']));
+  assert.deepEqual([result.occurrences[0].line, result.occurrences[0].endLine], [3, 4]);
+  write('main.ts', first + '\n' + body);
+  assert.equal(buildEvidence(scan(root, 'deep')).occurrences[0].assetId, result.occurrences[0].assetId);
+});
+
+test('ignores text, unused imports and shadowed names while retaining unresolved real API calls', (t) => {
+  const { root, write } = project(t);
+  write('main.js', [
+    "import * as c from 'crypto';",
+    "import { generateKeyPairSync } from 'node:crypto';",
+    "// generateKeyPairSync('rsa')",
+    "const description = 'RSA is supported';",
+    "function demo(c, generateKeyPairSync) { c.createHash('md5'); generateKeyPairSync('rsa'); }",
+    "c.generateKeyPairSync(process.argv[2], { modulusLength: 2048 });",
+    "c.generateKeyPairSync('x25519', {});",
+    "c.generateKeyPairSync('ed25519', {});",
+    "c.createHash('sha256');",
+  ].join('\n'));
+  const result = buildEvidence(scan(root, 'hybrid'));
+  assert.deepEqual(result.occurrences.map((item) => [item.algorithm, item.purpose, item.status]), [
+    ['UNKNOWN', 'UNKNOWN', 'Unknown'], ['X25519', 'key-agreement', 'Statically verified'],
+    ['Ed25519', 'signature', 'Statically verified'], ['SHA-2', 'hash', 'Statically verified'],
+  ]);
+});
+
+test('evaluates explicit TLS versions and ignores exclusions, comments, and invalid directives', (t) => {
+  const { root, write } = project(t);
+  write('tls.conf', [
+    '# SSLProtocol +SSLv3', 'SSLProtocol all -TLSv1 -TLSv1.1', 'SSLProtocol +TLSv1 -TLSv1.0',
+    'ssl_protocols TLSv1.2 TLSv1.3;', 'ssl_protocols TLSv1.1 garbage;', 'SSLProtocol +TLSv1.10',
+    'SSLProtocol -all +SSLv3 # old', 'ssl_protocols TLSv1.2', ' TLSv1.1;',
+    'SSLProtocol TLSv1 +TLSv1.2', 'ssl_protocols TLSv1.0;',
+  ].join('\n'));
+  const result = buildEvidence(scan(root, 'deep'));
+  assert.deepEqual(result.occurrences.map((item) => [item.line, item.endLine, item.source]),
+    [[7, 7, 'configuration'], [8, 9, 'configuration'], [10, 10, 'configuration'], [11, 11, 'configuration']]);
+});
+
+test('reports incomplete scans and keeps source secrets out of findings', (t) => {
+  const { root, write } = project(t);
+  write('invalid.ts', 'const =');
+  write('large.ts', 'x'.repeat(1_000_001));
+  const sentinel = 'SYNTHETIC_SENTINEL_ONLY';
+  write('source.js', "import {createHash} from 'node:crypto'; createHash('md5'); const token = '" + sentinel + "';");
+  assert.equal(scan(root, 'deep').diagnostics?.length, 2);
+  assert.ok(!JSON.stringify(scan(root)).includes(sentinel));
+  assert.equal(spawnSync(process.execPath, [cli, 'scan', root, '--mode', 'deep', '--fail-on-findings']).status, 2);
+  assert.equal(spawnSync(process.execPath, [cli, 'scan', join(root, 'absent')]).status, 2);
+  assert.equal(spawnSync(process.execPath, [cli, 'scan', root, '--evidence']).status, 2);
+});

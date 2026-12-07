@@ -1,0 +1,56 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { corpus } from './corpus.mjs';
+import { scan } from '../packages/pqc-radar/dist/scanner.js';
+
+const root = mkdtempSync(join(tmpdir(), 'proofbyte-benchmark-'));
+const cases = corpus();
+const modes = process.argv.includes('--smoke') ? ['hybrid'] : ['fast', 'deep', 'hybrid'];
+try {
+  for (const item of cases) writeFileSync(join(root, item.file), item.source);
+  for (const mode of modes) {
+    const started = performance.now();
+    const result = scan(root, mode);
+    const elapsedMs = performance.now() - started;
+    const found = new Map();
+    for (const hit of result.findings) {
+      if (!found.has(hit.file)) found.set(hit.file, []);
+      found.get(hit.file).push(hit.evidence);
+    }
+    const metrics = {
+      candidateLocation: score((e) => [e.algorithm, e.line]),
+      verifiedLocation: score((e) => [e.algorithm, e.line], (e) => e.status === 'Statically verified'),
+      resolvedParameters: score((e) => [e.algorithm, e.line, e.keySize], (e) => typeof e.keySize === 'number'),
+      statusAndLocation: score((e) => [e.algorithm, e.line, e.status]),
+    };
+    console.log(JSON.stringify({
+      mode, scenarios: cases.length, elapsedMs: Math.round(elapsedMs),
+      processPeakRssKiB: process.resourceUsage().maxRSS,
+      coverage: result.coverage, diagnostics: result.diagnostics, metrics,
+    }));
+    if (process.argv.includes('--smoke') &&
+        (metrics.statusAndLocation.fp > 0 || metrics.statusAndLocation.fn > 0 || result.diagnostics.length)) process.exitCode = 1;
+
+    function score(key, include = () => true) {
+      let tp = 0, fp = 0, tn = 0, fn = 0;
+      for (const item of cases) {
+        const expected = item.expected && include(item.expected) ? JSON.stringify(key(item.expected)) : null;
+        const actual = (found.get(item.file) ?? []).filter(include).map((e) => JSON.stringify(key(e)));
+        const match = expected !== null && actual.includes(expected);
+        tp += Number(match);
+        fp += actual.length - Number(match);
+        tn += Number(expected === null && !actual.length);
+        fn += Number(expected !== null && !match);
+      }
+      const precision = tp + fp ? tp / (tp + fp) : null;
+      const recall = tp + fn ? tp / (tp + fn) : null;
+      const f1 = precision === null || recall === null ? null :
+        precision + recall ? 2 * precision * recall / (precision + recall) : 0;
+      return { tp, fp, tn, fn, precision, recall, f1 };
+    }
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

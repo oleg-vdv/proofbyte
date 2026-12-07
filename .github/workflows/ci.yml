@@ -7,16 +7,54 @@ on:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: node benchmarks/run.mjs --smoke
+      - run: npm pack --dry-run --workspaces
+
+  discovery-artifacts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Check changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: | # pragma: allowlist secret
+          git diff --check "$BASE" HEAD
+          python -m venv "$RUNNER_TEMP/discovery-venv"
+          source "$RUNNER_TEMP/discovery-venv/bin/activate"
+          pip install detect-secrets==1.5.0
+          git diff --name-only --diff-filter=ACMR -z "$BASE" HEAD | xargs -0 -r detect-secrets-hook
+      - name: Validate CBOM and SARIF
+        run: |
+          python -m venv "$RUNNER_TEMP/discovery-venv"
+          source "$RUNNER_TEMP/discovery-venv/bin/activate"
+          pip install jsonschema==4.26.0
+          node packages/pqc-radar/dist/index.js scan packages/pqc-radar/test/fixtures --mode hybrid --cbom "$RUNNER_TEMP/cbom.json" --sarif "$RUNNER_TEMP/findings.sarif"
+          python scripts/validate-discovery.py "$RUNNER_TEMP/cbom.json" "$RUNNER_TEMP/findings.sarif"
 
   dogfood:
     runs-on: ubuntu-latest
