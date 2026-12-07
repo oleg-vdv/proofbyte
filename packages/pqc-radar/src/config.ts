@@ -1,7 +1,7 @@
 const legacy = new Set(['sslv3', 'tlsv1', 'tlsv1.0', 'tlsv1.1']);
 const valid = new Set([...legacy, 'tlsv1.2', 'tlsv1.3']);
 
-export function tlsProtocols(text: string): { line: number; endLine: number }[] {
+export function tlsProtocols(text: string): { line: number; endLine: number; protocols: string[] }[] {
   const lines = text.split(/\r?\n/);
   const results = [];
   for (let i = 0; i < lines.length; i++) {
@@ -39,7 +39,7 @@ export function tlsProtocols(text: string): { line: number; endLine: number }[] 
         explicit.add(name);
       }
     }
-    if (explicit.size) results.push({ line: start + 1, endLine: i + 1 });
+    if (explicit.size) results.push({ line: start + 1, endLine: i + 1, protocols: [...explicit].sort() });
   }
   return results;
 }

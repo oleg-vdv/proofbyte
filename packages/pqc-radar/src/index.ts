@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { buildCbom } from './cbom.ts';
 import { buildReport } from './report.ts';
 import { buildSarif } from './sarif.ts';
+import { runManagement } from './management-cli.ts';
 import { scanSsh } from './ssh.ts';
 import { buildCertificateCbom, scanPki } from './pki.ts';
 import { scanDependencies } from './dependencies.ts';
@@ -14,6 +15,9 @@ import { checkTlsEndpoint, formatTlsResult, parseEndpoint } from './tls.ts';
 const USAGE = `pqc-radar — cryptographic inventory & post-quantum migration report
 
 Usage:
+  pqc-radar plan <evidence.json> [--context <file>] [--horizon <years[,years]>] [--output <file>] [--report <file>] [--csv <file>]
+  pqc-radar policy <evidence.json> --policy <file> [--baseline <evidence.json>] [--output <file>] [--sarif <file>]
+  pqc-radar diff <baseline.json> <current.json> [--policy <file>] [--output <file>]
   pqc-radar scan <path> [--mode fast|deep|hybrid] [--evidence <file>] [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
   pqc-radar scan-ssh <path> [--json <file>]
   pqc-radar scan-pki <path> [--json <file>] [--cbom <file>]
@@ -106,6 +110,7 @@ function runInventory(command: 'scan-ssh' | 'scan-pki' | 'scan-deps', args: stri
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
+  if (command === 'plan' || command === 'policy' || command === 'diff') return runManagement(command, rest);
   if (command === 'scan-ssh' || command === 'scan-pki' || command === 'scan-deps') return runInventory(command, rest);
   if (command === 'scan-tls') return runScanTls(rest);
   if (command !== 'scan' || rest.length === 0 || rest[0].startsWith('--')) {

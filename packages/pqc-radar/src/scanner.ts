@@ -103,14 +103,14 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
     if (mode !== 'deep') coverage.patternFiles++;
     const language = JS_TS.has(ext) ? (/\.[cm]?tsx?$/.test(ext) ? 'TypeScript' : 'JavaScript') :
       config ? 'Configuration' : ext.slice(1);
-    const add = (pattern: CryptoPattern, line: number, endLine = line, structured = false) => {
+    const add = (pattern: CryptoPattern, line: number, endLine = line, protocols?: string[]) => {
       findings.push({
         pattern, file, line, snippet: '',
         evidence: evidence({
           ruleId: pattern.id, algorithm: pattern.algorithm, primitive: pattern.primitive,
           language, file, line, endLine, recommendation: pattern.recommendation,
-          ...(structured ? {
-            source: 'configuration', confidence: 'MEDIUM',
+          ...(protocols ? {
+            source: 'configuration', confidence: 'MEDIUM', context: protocols.join(','),
             rationale: 'Legacy version explicitly enabled in a supported directive',
           } : {}),
         }),
@@ -118,7 +118,7 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
     };
     const protocolRule = PATTERNS.find(({ id }) => id === 'tls-legacy-protocol')!;
     if (config) {
-      for (const { line, endLine } of tlsProtocols(text)) add(protocolRule, line, endLine, true);
+      for (const { line, endLine, protocols } of tlsProtocols(text)) add(protocolRule, line, endLine, protocols);
     }
     if (mode === 'deep') return;
     const lines = text.split(/\r?\n/);
