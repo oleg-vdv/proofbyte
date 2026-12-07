@@ -1,0 +1,84 @@
+{
+  "version": "2026.12.07",
+  "verifiedOn": "2026-12-07",
+  "entries": [
+    {
+      "id": "nist-fips-203",
+      "classification": "Standardized",
+      "title": "Module-Lattice-Based Key-Encapsulation Mechanism Standard",
+      "publisher": "NIST",
+      "publishedOn": "2024-08-13",
+      "algorithms": [
+        "ML-KEM"
+      ],
+      "source": "https://csrc.nist.gov/pubs/fips/203/final",
+      "guidance": "Evaluate a supported protocol profile and test interoperability.",
+      "applicability": "Key establishment"
+    },
+    {
+      "id": "nist-fips-204",
+      "classification": "Standardized",
+      "title": "Module-Lattice-Based Digital Signature Standard",
+      "publisher": "NIST",
+      "publishedOn": "2024-08-13",
+      "algorithms": [
+        "ML-DSA"
+      ],
+      "source": "https://csrc.nist.gov/pubs/fips/204/final",
+      "guidance": "Validate signature profiles and key lifecycle controls.",
+      "applicability": "Digital signatures"
+    },
+    {
+      "id": "nist-fips-205",
+      "classification": "Standardized",
+      "title": "Stateless Hash-Based Digital Signature Standard",
+      "publisher": "NIST",
+      "publishedOn": "2024-08-13",
+      "algorithms": [
+        "SLH-DSA"
+      ],
+      "source": "https://csrc.nist.gov/pubs/fips/205/final",
+      "guidance": "Test signature size, signing throughput and verification.",
+      "applicability": "Digital signatures"
+    },
+    {
+      "id": "ietf-rfc-9370",
+      "classification": "Standardized",
+      "title": "Multiple Key Exchanges in IKEv2",
+      "publisher": "IETF",
+      "publishedOn": "2023-05",
+      "algorithms": [
+        "Hybrid key exchange"
+      ],
+      "source": "https://www.rfc-editor.org/rfc/rfc9370.html",
+      "guidance": "Apply the mechanism in IKEv2 using compatible peers.",
+      "applicability": "IKEv2 peers"
+    },
+    {
+      "id": "uk-ncsc-migration",
+      "classification": "Official advisory",
+      "title": "Timelines for migration to post-quantum cryptography",
+      "publisher": "UK NCSC",
+      "publishedOn": "2025-03-20",
+      "algorithms": [
+        "Classical public-key cryptography"
+      ],
+      "source": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
+      "guidance": "Use UK milestones where applicable to your organization's scope.",
+      "applicability": "UK migration programmes"
+    },
+    {
+      "id": "openssh-10.0-kex",
+      "classification": "Official advisory",
+      "title": "OpenSSH 10.0 release notes",
+      "publisher": "OpenSSH",
+      "publishedOn": "2025-04-09",
+      "algorithms": [
+        "mlkem768x25519-sha256"
+      ],
+      "source": "https://www.openssh.org/txt/release-10.0",
+      "guidance": "Check deployed client and server versions and inspect the negotiated KEX.",
+      "applicability": "OpenSSH 10.0 clients and compatible peers"
+    }
+  ]
+}

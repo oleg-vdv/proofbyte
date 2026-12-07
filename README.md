@@ -98,6 +98,10 @@ See the [roadmap](docs/ROADMAP.md), [baseline audit](docs/AUDIT.md), and [benchm
 Use `plan`, `policy` and `diff` with repository evidence exported by `scan --evidence`.
 See [migration management](docs/MIGRATION_MANAGEMENT.md) for scenario weights, policy gates and export formats.
 
+## Dashboard
+
+The self-hosted dashboard archives ProofByte exports with per-tenant access, snapshot history and a curated threat catalog. See [dashboard setup](docs/ENTERPRISE_DASHBOARD.md).
+
 ## Development
 
 ```bash
