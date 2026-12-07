@@ -3,9 +3,8 @@
 > Cryptographic inventory (CycloneDX CBOM) + post-quantum migration report for your codebase.
 > Part of [ProofByte](https://github.com/oleg-vdv/proofbyte): *Vanta proves your processes — we prove your bytes.*
 
-Regulators now ask for a **Cryptographic Bill of Materials**: US EO 14412 / CNSA 2.0
-(2027), UK NCSC discovery + migration plan (2028), EU PQC transition (from 2026).
-`pqc-radar` produces that artifact from your actual code in seconds.
+Use the [migration guide](https://github.com/oleg-vdv/proofbyte/blob/main/docs/PQC_MIGRATION_GUIDE.md)
+to interpret findings and select migration paths by cryptographic purpose.
 
 ## Usage
 
@@ -13,9 +12,14 @@ Regulators now ask for a **Cryptographic Bill of Materials**: US EO 14412 / CNSA
 npx @proofbyte/pqc-radar scan ./my-repo --cbom cbom.json --report report.md --sarif findings.sarif
 ```
 
-Detects quantum-vulnerable cryptography — RSA, ECC/ECDSA/ECDH, DH, DSA, Curve25519,
-legacy MD5/SHA-1, weak TLS configs — across Java/Kotlin/Scala, Python, JavaScript/TypeScript,
-Go, C#, Rust, Ruby, PHP, C/C++, nginx/Apache configs, and flags certificate/keystore files.
+On the development branch, from the repository root:
+
+```bash
+npm ci && npm run build
+node packages/pqc-radar/dist/index.js scan ./my-repo --mode hybrid --evidence evidence.json
+```
+
+Use `fast` for cross-language text candidates, `deep` for supported JS/TS APIs and TLS config, or `hybrid` for both. Fast remains the default.
 
 Outputs:
 
@@ -24,7 +28,8 @@ Outputs:
 | `--cbom <file>` | [CycloneDX 1.6 CBOM](https://cyclonedx.org/capabilities/cbom/) JSON — the auditor-facing inventory |
 | `--report <file>` | Markdown findings report with ML-KEM / ML-DSA migration recommendations |
 | `--sarif <file>` | SARIF 2.1.0 log for GitHub code scanning |
-| `--fail-on-findings` | Exit 1 when quantum-vulnerable crypto is found (CI gate) |
+| `--evidence <file>` | Evidence, inventory groups, coverage and diagnostics JSON |
+| `--fail-on-findings` | Exit 1 on a quantum-vulnerable/protocol result or 2 on a detected coverage gap |
 
 ## Live TLS endpoint check
 
@@ -48,13 +53,11 @@ post-quantum key exchange**. Unknown groups are reported as *inconclusive*, not 
 
 ## Security posture
 
-Fully offline (zero network calls), zero runtime dependencies, read-only,
-symlinks not followed. See [SECURITY.md](https://github.com/oleg-vdv/proofbyte/blob/main/SECURITY.md).
+Repository discovery runs offline and skips symlinks. It reads supported files and writes requested exports. See [SECURITY.md](https://github.com/oleg-vdv/proofbyte/blob/main/SECURITY.md).
 
 ## Caveats
 
-v0 detection is pattern-based: fast and broad, but absence of findings is **not** proof of
-absence. A deep AST engine (PQCA CBOMkit integration) is on the roadmap.
+JS/TS coverage uses file-local resolution for selected Node crypto APIs. Unknown values remain explicit, and reported usage does not establish runtime execution. See the [coverage details](https://github.com/oleg-vdv/proofbyte/blob/main/docs/LIMITATIONS.md).
 
 ## License
 

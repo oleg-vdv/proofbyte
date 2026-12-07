@@ -131,25 +131,14 @@ test('report mentions migration targets and regulatory context', () => {
   const report = buildReport(scan(FIXTURES));
   assert.match(report, /ML-KEM/);
   assert.match(report, /quantum-vulnerable/i);
-  assert.match(report, /EO 14412/);
+  assert.match(report, /FIPS 203/);
 });
 
-test('scan of an empty-ish dir returns no findings', () => {
-  const result = scan(dirname(fileURLToPath(import.meta.url)) + '/../src');
-  // src contains pattern definitions as regex literals, not usage — the
-  // regexes must not match their own source. Guard against self-triggering.
-  const selfHits = result.findings.filter((f) => f.file.includes('patterns.ts'));
-  assert.equal(selfHits.length, 0, `patterns must not match their own definitions: ${JSON.stringify(selfHits.map((f) => f.pattern.id))}`);
-});
-
-test('scanning our own package flags only fixtures, never src or tests', () => {
-  const result = scan(dirname(fileURLToPath(import.meta.url)) + '/..');
+test('hybrid self-scan resolves project crypto and excludes registry labels and test strings', () => {
+  const result = scan(dirname(fileURLToPath(import.meta.url)) + '/..', 'hybrid');
   const nonFixtureHits = result.findings.filter((f) => !f.file.includes('fixtures'));
-  assert.equal(
-    nonFixtureHits.length,
-    0,
-    `only fixtures may contain findings: ${JSON.stringify(nonFixtureHits.map((f) => `${f.file}:${f.line} ${f.pattern.id}`))}`,
-  );
+  assert.deepEqual(nonFixtureHits.map((f) => [f.file, f.pattern.algorithm, f.evidence?.confidence]),
+    [['src/evidence.ts', 'SHA-2', 'HIGH']]);
 });
 
 test('legacy TLS rule distinguishes obsolete and modern protocol versions', () => {

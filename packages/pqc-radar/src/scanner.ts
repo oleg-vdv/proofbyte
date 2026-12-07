@@ -1,98 +1,172 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, relative } from 'node:path';
-import {
-  CRYPTO_MATERIAL_EXTENSIONS,
-  PATTERNS,
-  SCAN_EXTENSIONS,
-  type CryptoPattern,
-} from './patterns.ts';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { basename, extname, join, relative, sep as processPathSeparator } from 'node:path';
+import { tlsProtocols } from './config.ts';
+import { evidence, type Evidence } from './evidence.ts';
+import { CRYPTO_MATERIAL_EXTENSIONS, PATTERNS, SCAN_EXTENSIONS, type CryptoPattern } from './patterns.ts';
+import { JS_TS, semanticScan } from './semantic.ts';
+
+export type ScanMode = 'fast' | 'deep' | 'hybrid';
 
 export interface Finding {
   pattern: CryptoPattern;
   file: string;
   line: number;
   snippet: string;
+  evidence?: Evidence;
 }
 
-export interface CryptoMaterialFile {
-  file: string;
-}
+export interface CryptoMaterialFile { file: string }
 
 export interface ScanResult {
   root: string;
   scannedFiles: number;
   findings: Finding[];
   materials: CryptoMaterialFile[];
+  mode?: ScanMode;
+  coverage?: { patternFiles: number; semanticFiles: number; configurationFiles: number; unsupportedFiles: number };
+  diagnostics?: { file: string; reason: string }[];
 }
 
 const IGNORED_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor',
   '.venv', 'venv', '__pycache__', '.idea', '.vscode',
 ]);
-
+const CONFIG_EXTENSIONS = new Set(['.conf', '.cnf', '.config']);
 const MAX_FILE_BYTES = 1_000_000;
+const MAX_PATTERN_LINE_BYTES = 65_536;
+const MAX_DEPTH = 64;
+const MAX_ENTRIES = 100_000;
 
-export function scan(root: string): ScanResult {
+function readBounded(path: string): string | undefined {
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return;
+    const buffer = Buffer.allocUnsafe(stat.size + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const count = readSync(fd, buffer, total, buffer.length - total, null);
+      if (count === 0) return buffer.toString('utf8', 0, total);
+      total += count;
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
   const findings: Finding[] = [];
   const materials: CryptoMaterialFile[] = [];
+  const diagnostics: NonNullable<ScanResult['diagnostics']> = [];
+  const coverage = { patternFiles: 0, semanticFiles: 0, configurationFiles: 0, unsupportedFiles: 0 };
   let scannedFiles = 0;
+  let entriesLeft = MAX_ENTRIES;
 
-  const walk = (dir: string): void => {
+  function inspect(path: string, file: string, name: string) {
+    const ext = extname(name).toLowerCase();
+    const config = CONFIG_EXTENSIONS.has(ext) || name === '.htaccess';
+    if (CRYPTO_MATERIAL_EXTENSIONS.has(ext)) {
+      materials.push({ file });
+      return;
+    }
+    const semantic = mode !== 'fast' && JS_TS.has(ext);
+    if ((!SCAN_EXTENSIONS.has(ext) && !config) || (mode === 'deep' && !semantic && !config)) {
+      coverage.unsupportedFiles++;
+      return;
+    }
+    let text: string | undefined;
+    try {
+      text = readBounded(path);
+    } catch {
+      diagnostics.push({ file, reason: 'Cannot read file' });
+      return;
+    }
+    if (text === undefined) {
+      diagnostics.push({ file, reason: 'File exceeds size limit, changed while reading or is no longer regular' });
+      return;
+    }
+    scannedFiles++;
+    if (semantic) {
+      try {
+        const result = semanticScan(file, text);
+        if (result.malformed) diagnostics.push({ file, reason: 'JavaScript/TypeScript syntax errors' });
+        else {
+          coverage.semanticFiles++;
+          findings.push(...result.findings);
+        }
+      } catch {
+        diagnostics.push({ file, reason: 'JavaScript/TypeScript parser could not analyze this file' });
+      }
+      return;
+    }
+    if (config) coverage.configurationFiles++;
+    if (mode !== 'deep') coverage.patternFiles++;
+    const language = JS_TS.has(ext) ? (/\.[cm]?tsx?$/.test(ext) ? 'TypeScript' : 'JavaScript') :
+      config ? 'Configuration' : ext.slice(1);
+    const add = (pattern: CryptoPattern, line: number, endLine = line, structured = false) => {
+      findings.push({
+        pattern, file, line, snippet: '',
+        evidence: evidence({
+          ruleId: pattern.id, algorithm: pattern.algorithm, primitive: pattern.primitive,
+          language, file, line, endLine, recommendation: pattern.recommendation,
+          ...(structured ? {
+            source: 'configuration', confidence: 'MEDIUM',
+            rationale: 'Legacy version explicitly enabled in a supported directive',
+          } : {}),
+        }),
+      });
+    };
+    const protocolRule = PATTERNS.find(({ id }) => id === 'tls-legacy-protocol')!;
+    if (config) {
+      for (const { line, endLine } of tlsProtocols(text)) add(protocolRule, line, endLine, true);
+    }
+    if (mode === 'deep') return;
+    const lines = text.split(/\r?\n/);
+    let longLine = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (Buffer.byteLength(lines[i]) > MAX_PATTERN_LINE_BYTES) {
+        longLine = true;
+        continue;
+      }
+      const line = config ? lines[i].split('#', 1)[0] : lines[i];
+      for (const pattern of PATTERNS) {
+        if (pattern !== protocolRule && pattern.regex.test(line)) add(pattern, i + 1);
+      }
+    }
+    if (longLine) diagnostics.push({ file, reason: 'Pattern engine skipped lines exceeding 64 KiB' });
+  }
+
+  function walk(dir: string, depth: number): void {
+    if (depth > MAX_DEPTH) {
+      diagnostics.push({ file: relative(root, dir), reason: 'Directory depth limit reached' });
+      return;
+    }
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'));
     } catch {
-      return; // unreadable directory — skip rather than abort the scan
+      diagnostics.push({ file: relative(root, dir) || '.', reason: 'Cannot read directory' });
+      return;
     }
     for (const entry of entries) {
+      if (entriesLeft-- <= 0) return;
       const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORED_DIRS.has(entry.name)) walk(full);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-
-      const ext = extname(entry.name).toLowerCase();
-      const rel = relative(root, full).replaceAll('\\', '/');
-
-      if (CRYPTO_MATERIAL_EXTENSIONS.has(ext)) {
-        materials.push({ file: rel });
-        continue;
-      }
-      if (!SCAN_EXTENSIONS.has(ext)) continue;
-
-      let stat;
-      try {
-        stat = statSync(full);
-      } catch {
-        continue;
-      }
-      if (stat.size > MAX_FILE_BYTES) continue;
-
-      let text: string;
-      try {
-        text = readFileSync(full, 'utf8');
-      } catch {
-        continue;
-      }
-      scannedFiles++;
-
-      const lines = text.split(/\r?\n/);
-      for (let i = 0; i < lines.length; i++) {
-        for (const pattern of PATTERNS) {
-          if (pattern.regex.test(lines[i])) {
-            findings.push({
-              pattern,
-              file: rel,
-              line: i + 1,
-              snippet: lines[i].trim().slice(0, 160),
-            });
-          }
-        }
-      }
+      const file = relative(root, full).split(processPathSeparator).join('/');
+      if (entry.isDirectory() && !IGNORED_DIRS.has(entry.name)) walk(full, depth + 1);
+      else if (entry.isFile()) inspect(full, file, entry.name);
+      else if (entry.isSymbolicLink()) diagnostics.push({ file, reason: 'Symbolic link skipped' });
     }
-  };
+  }
 
-  walk(root);
-  return { root, scannedFiles, findings, materials };
+  let rootStat;
+  try {
+    rootStat = lstatSync(root);
+  } catch {
+    diagnostics.push({ file: '.', reason: 'Cannot access scan target' });
+  }
+  if (rootStat?.isDirectory()) walk(root, 0);
+  else if (rootStat?.isFile()) inspect(root, basename(root), basename(root));
+  else if (rootStat) diagnostics.push({ file: '.', reason: 'Target must be a regular file or directory' });
+  if (entriesLeft < 0) diagnostics.push({ file: '.', reason: 'Directory entry limit reached' });
+  return { root, scannedFiles, findings, materials, mode, coverage, diagnostics };
 }

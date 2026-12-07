@@ -1,12 +1,13 @@
 // Detection rules for quantum-vulnerable (and legacy-weak) cryptography.
-// v0 is line-based pattern matching; a CBOMkit AST engine is planned to replace it.
+// The fast engine reports text candidates.
 
 export type Primitive =
   | 'public-key-encryption'
   | 'signature'
   | 'key-agreement'
   | 'hash'
-  | 'protocol';
+  | 'protocol'
+  | 'UNKNOWN';
 
 export interface CryptoPattern {
   id: string;
@@ -16,6 +17,7 @@ export interface CryptoPattern {
   /** Broken by Shor/Grover at scale — must migrate before PQC deadlines. */
   quantumVulnerable: boolean;
   recommendation: string;
+  legacyWeak?: boolean;
 }
 
 const PQC_KEM = 'Migrate to ML-KEM (FIPS 203) or hybrid scheme';
@@ -30,7 +32,7 @@ export const PATTERNS: CryptoPattern[] = [
     regex:
       /KeyPairGenerator\.getInstance\(\s*"RSA|generateKeyPair(?:Sync)?\(\s*['"]rsa|Crypto\.PublicKey\.RSA|hazmat[\w.]*\basymmetric\b[\w.]*\brsa\b|\brsa\.generate_private_key|RSA_generate_ke[y]|rsa\.GenerateKey|"crypto\/rsa"|RsaPrivateKe[y]::|RSACryptoServiceProvide[r]|RSA\.Create\(|Cipher\.getInstance\(\s*"RSA/,
     quantumVulnerable: true,
-    recommendation: PQC_KEM,
+    recommendation: 'Identify the RSA purpose and protocol before selecting a migration path',
   },
   {
     id: 'rsa-signature',
@@ -51,11 +53,19 @@ export const PATTERNS: CryptoPattern[] = [
   },
   {
     id: 'curve25519',
-    algorithm: 'Curve25519 family',
+    algorithm: 'Ed25519',
     primitive: 'signature',
-    regex: /\b(?:ed|x)25519\b/i,
+    regex: /\b[e]d25519\b/i,
     quantumVulnerable: true,
     recommendation: PQC_SIG,
+  },
+  {
+    id: 'x25519',
+    algorithm: 'X25519',
+    primitive: 'key-agreement',
+    regex: /\b[x]25519\b/i,
+    quantumVulnerable: true,
+    recommendation: PQC_KEM,
   },
   {
     id: 'dh',
@@ -79,6 +89,7 @@ export const PATTERNS: CryptoPattern[] = [
     primitive: 'hash',
     regex: /createHash\(\s*['"]md5|hashlib\.md5|MessageDigest\.getInstance\(\s*"MD5|\bmd5\.New\(|MD5CryptoServiceProvide[r]|MD5\.Create\(/i,
     quantumVulnerable: false,
+    legacyWeak: true,
     recommendation: HASH_UP,
   },
   {
@@ -87,6 +98,7 @@ export const PATTERNS: CryptoPattern[] = [
     primitive: 'hash',
     regex: /createHash\(\s*['"]sha1|hashlib\.sha1|MessageDigest\.getInstance\(\s*"SHA-?1|\bsha1\.New\(|SHA1CryptoServiceProvide[r]|SHA1\.Create\(/i,
     quantumVulnerable: false,
+    legacyWeak: true,
     recommendation: HASH_UP,
   },
   {
@@ -111,7 +123,7 @@ export const PATTERNS: CryptoPattern[] = [
 export const SCAN_EXTENSIONS = new Set([
   '.java', '.kt', '.scala',
   '.py',
-  '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts',
+  '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts',
   '.go',
   '.cs',
   '.rb', '.php',
