@@ -165,3 +165,14 @@ test('legacy TLS rule distinguishes obsolete and modern protocol versions', () =
     }
   }
 });
+
+test('migration guidance distinguishes evidence from confirmed vulnerabilities', () => {
+  const report = buildReport({ root: '.', scannedFiles: 0, findings: [], materials: [] });
+  assert.match(report, /line-based pattern matches/);
+  assert.match(report, /harvest-now-decrypt-later/);
+  assert.match(report, /NIST IR 8547/);
+  assert.match(report, /2030/);
+  assert.match(report, /2031/);
+  assert.match(report, /2035/);
+  assert.match(report, /not a compliance attestation/);
+});
