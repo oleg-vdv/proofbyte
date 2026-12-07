@@ -55,6 +55,11 @@ jobs:
           pip install jsonschema==4.26.0
           node packages/pqc-radar/dist/index.js scan packages/pqc-radar/test/fixtures --mode hybrid --cbom "$RUNNER_TEMP/cbom.json" --sarif "$RUNNER_TEMP/findings.sarif"
           python scripts/validate-discovery.py "$RUNNER_TEMP/cbom.json" "$RUNNER_TEMP/findings.sarif"
+          pki_fixture=$(mktemp -d)
+          trap 'rm -rf "$pki_fixture"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$pki_fixture/scratch.key" -out "$pki_fixture/cert.pem" -subj '/CN=fixture.invalid' -days 1 2>"$pki_fixture/openssl.log"
+          node packages/pqc-radar/dist/index.js scan-pki "$pki_fixture/cert.pem" --cbom "$pki_fixture/cbom.json"
+          python scripts/validate-discovery.py "$pki_fixture/cbom.json" "$RUNNER_TEMP/findings.sarif"
 
   dogfood:
     runs-on: ubuntu-latest
