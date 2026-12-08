@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.07",
-  "verifiedOn": "2026-12-07",
+  "version": "2026.12.08",
+  "verifiedOn": "2026-12-08",
   "entries": [
     {
       "id": "nist-fips-203",
@@ -13,7 +13,9 @@
       ],
       "source": "https://csrc.nist.gov/pubs/fips/203/final",
       "guidance": "Evaluate a supported protocol profile and test interoperability.",
-      "applicability": "Key establishment"
+      "applicability": "Key establishment",
+      "verifiedOn": "2026-12-07",
+      "description": "NIST specifies ML-KEM for establishing shared secrets."
     },
     {
       "id": "nist-fips-204",
@@ -26,7 +28,9 @@
       ],
       "source": "https://csrc.nist.gov/pubs/fips/204/final",
       "guidance": "Validate signature profiles and key lifecycle controls.",
-      "applicability": "Digital signatures"
+      "applicability": "Digital signatures",
+      "verifiedOn": "2026-12-07",
+      "description": "NIST specifies ML-DSA for generating and verifying digital signatures."
     },
     {
       "id": "nist-fips-205",
@@ -39,7 +43,9 @@
       ],
       "source": "https://csrc.nist.gov/pubs/fips/205/final",
       "guidance": "Test signature size, signing throughput and verification.",
-      "applicability": "Digital signatures"
+      "applicability": "Digital signatures",
+      "verifiedOn": "2026-12-07",
+      "description": "NIST specifies SLH-DSA, a stateless hash-based digital signature scheme."
     },
     {
       "id": "ietf-rfc-9370",
@@ -52,7 +58,9 @@
       ],
       "source": "https://www.rfc-editor.org/rfc/rfc9370.html",
       "guidance": "Apply the mechanism in IKEv2 using compatible peers.",
-      "applicability": "IKEv2 peers"
+      "applicability": "IKEv2 peers",
+      "verifiedOn": "2026-12-07",
+      "description": "IKEv2 can combine multiple key exchanges during establishment of a security association."
     },
     {
       "id": "uk-ncsc-migration",
@@ -65,7 +73,9 @@
       ],
       "source": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
       "guidance": "Use UK milestones where applicable to your organization's scope.",
-      "applicability": "UK migration programmes"
+      "applicability": "UK migration programmes",
+      "verifiedOn": "2026-12-07",
+      "description": "The UK NCSC sets out phased planning, discovery and migration milestones."
     },
     {
       "id": "openssh-10.0-kex",
@@ -78,7 +88,72 @@
       ],
       "source": "https://www.openssh.org/txt/release-10.0",
       "guidance": "Check deployed client and server versions and inspect the negotiated KEX.",
-      "applicability": "OpenSSH 10.0 clients and compatible peers"
+      "applicability": "OpenSSH 10.0 clients and compatible peers",
+      "verifiedOn": "2026-12-07",
+      "description": "OpenSSH 10.0 changes the default key agreement to mlkem768x25519-sha256."
+    },
+    {
+      "id": "us-joint-quantum-readiness",
+      "classification": "Official advisory",
+      "title": "Quantum-readiness migration guidance",
+      "publisher": "CISA, NSA and NIST",
+      "publishedOn": "2023-08-21",
+      "verifiedOn": "2026-12-08",
+      "algorithms": [
+        "Classical public-key cryptography"
+      ],
+      "source": "https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/article/3498776/post-quantum-cryptography-cisa-nist-and-nsa-recommend-how-to-prepare-now/",
+      "description": "The agencies recommend creating a roadmap, inventorying cryptographic assets and engaging vendors.",
+      "guidance": "Identify long-lived confidential data and record vendor dependencies in the migration plan.",
+      "applicability": "US guidance for organizations preparing a migration programme"
+    },
+    {
+      "id": "enisa-integration-study",
+      "classification": "Research",
+      "title": "Post-Quantum Cryptography – Integration Study",
+      "publisher": "ENISA",
+      "publishedOn": "2022-10-18",
+      "verifiedOn": "2026-12-08",
+      "algorithms": [
+        "Post-quantum protocol integration"
+      ],
+      "source": "https://www.enisa.europa.eu/publications/post-quantum-cryptography-integration-study",
+      "description": "This study examines integration challenges for post-quantum algorithms in existing protocols.",
+      "guidance": "Review protocol profiles and interoperability constraints before choosing substitutions.",
+      "applicability": "Protocol design and migration planning"
+    },
+    {
+      "id": "openssl-3.5-pqc",
+      "classification": "Official advisory",
+      "title": "OpenSSL 3.5.0 release notes",
+      "publisher": "OpenSSL",
+      "publishedOn": "2025-04-08",
+      "verifiedOn": "2026-12-08",
+      "algorithms": [
+        "ML-KEM",
+        "ML-DSA",
+        "SLH-DSA",
+        "X25519MLKEM768"
+      ],
+      "source": "https://github.com/openssl/openssl/blob/openssl-3.5.0/NEWS.md",
+      "description": "OpenSSL 3.5.0 adds three PQC algorithm families and changes the default TLS key shares to X25519MLKEM768 and X25519.",
+      "guidance": "Check the installed build, provider and enabled groups. Record the negotiated group separately.",
+      "applicability": "OpenSSL 3.5.0 library and TLS configuration"
+    },
+    {
+      "id": "gidney-ekera-rsa-resource-estimate",
+      "classification": "Research",
+      "title": "Resource estimate for factoring RSA-2048",
+      "publisher": "Craig Gidney and Martin Ekerå",
+      "publishedOn": "2021-04-13",
+      "verifiedOn": "2026-12-08",
+      "algorithms": [
+        "RSA-2048"
+      ],
+      "source": "https://arxiv.org/abs/1905.09749v3",
+      "description": "The authors estimate factoring costs under stated superconducting hardware and error-correction assumptions.",
+      "guidance": "Record the assumptions when using this estimate in a threat scenario. Determine the planning horizon separately.",
+      "applicability": "Theoretical quantum resource estimates, preprint revision 3"
     }
   ]
 }
