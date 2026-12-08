@@ -121,3 +121,44 @@ test('inventory CLI writes JSON and skips symlink inputs where supported', (t) =
   assert.equal(result.records.length, 1);
   if (process.platform !== 'win32') assert.equal(result.diagnostics[0].reason, 'Symbolic link skipped');
 });
+
+test('offline path verification uses only the explicitly selected CA', t => {
+  const { root, put } = fixture(t);
+  if (spawnSync('openssl', ['version']).status !== 0) return t.skip('OpenSSL unavailable');
+  function openssl(args: string[]) {
+    const run = spawnSync('openssl', args, {cwd: root, encoding: 'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+  }
+  for (const ca of ['root', 'other']) {
+    openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+      '-subj', '/CN=' + ca, '-keyout', ca + '.key', '-out', ca + '.crt',
+      '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign']);
+  }
+  for (const [name, ca] of [['intermediate', 'root'], ['leaf', 'intermediate']]) {
+    const isCA = name === 'intermediate';
+    put(name + '.ext', [
+      'basicConstraints=critical,CA:' + (isCA ? 'TRUE,pathlen:0' : 'FALSE'),
+      'keyUsage=critical,' + (isCA ? 'keyCertSign,cRLSign' : 'digitalSignature'),
+      'authorityKeyIdentifier=keyid', 'subjectKeyIdentifier=hash',
+    ].join('\n'));
+    openssl(['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=' + name,
+      '-keyout', name + '.key', '-out', name + '.csr']);
+    openssl(['x509', '-req', '-days', '1', '-in', name + '.csr', '-CA', ca + '.crt',
+      '-CAkey', ca + '.key', '-CAcreateserial', '-extfile', name + '.ext', '-out', name + '.crt']);
+  }
+  const anchor = new X509Certificate(readFileSync(join(root, 'root.crt'))).fingerprint256;
+  const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const verify = () => spawnSync(process.execPath, [cli, 'scan-pki', root, '--trust-anchor-sha256',
+    anchor.toLowerCase().replaceAll(':', '')], {encoding: 'utf8'});
+  const run = verify();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const data = JSON.parse(run.stdout);
+  const status = (file: string) => data.records.find((r: {file: string}) => r.file === file).trust.status;
+  assert.equal(status('leaf.crt'), 'valid');
+  assert.equal(status('other.crt'), 'invalid');
+  rmSync(join(root, 'intermediate.crt'));
+  assert.equal(JSON.parse(verify().stdout).records.find((r: {file: string}) => r.file === 'leaf.crt').trust.status, 'invalid');
+  rmSync(join(root, 'root.crt'));
+  assert.equal(verify().status, 2);
+  assert.ok(scanPki(root).records.every(r => r.trust === undefined));
+});
