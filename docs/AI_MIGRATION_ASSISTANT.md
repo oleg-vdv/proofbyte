@@ -36,3 +36,9 @@ The script uses a synthetic Node.js digest call in a temporary directory. It com
 On 8 December 2026, Ollama 0.40.21 and `qwen2.5:0.5b` passed twice on Linux x86-64 in a CPU-only container limited to two CPUs. Model manifest SHA-256 was `a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67`. The local-model CLI step took 2.71 and 2.84 seconds. These are smoke-test timings for this fixture and environment.
 
 In both runs, the model moved interoperability ahead of digest-format compatibility. All seven checks remained pending. The proposal, references, evidence, compatibility requirements and rollback matched the offline draft. The synthetic source file was unchanged and the review record reported verification as `not-executed`.
+
+### Authenticated dashboard review
+
+In a dashboard project, open **Migration draft reviews** and import the CLI draft JSON as an analyst or administrator. Select the snapshot to inspect its full proposal and checks. An administrator can record one approval or rejection with a rationale. The server binds the authenticated identity, immutable draft snapshot and SHA-256 digest to the decision, and commits the audit event and decision together. A changed draft requires a new snapshot. The record keeps verification at `not-executed`; it records a human decision and does not deploy the proposal.
+
+For the API, upload the JSON to `POST /api/projects/{id}/drafts`, then read `GET /api/projects/{id}/drafts?snapshot={snapshotId}`. Submit its `draftSha256`, numeric `snapshotId`, `decision` (approve or reject) and `note` to `POST /api/projects/{id}/reviews`. Retrieve the decision with `GET /api/projects/{id}/reviews?snapshot={snapshotId}`. Tenant isolation and local dashboard credentials apply. A repeated identical decision by the same reviewer returns the original record. An incompatible decision or digest returns HTTP 409.
