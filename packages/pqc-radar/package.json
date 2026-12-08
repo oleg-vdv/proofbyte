@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "tsc && npm test",
-    "test": "node --test test/scan.test.ts test/tls.test.ts test/evidence.test.ts test/infrastructure.test.ts test/management.test.ts test/assistant.test.ts",
+    "test": "node --test test/scan.test.ts test/tls.test.ts test/evidence.test.ts test/infrastructure.test.ts test/management.test.ts test/assistant.test.ts test/unified.test.ts",
     "dev": "node src/index.ts"
   },
   "devDependencies": {

@@ -95,7 +95,7 @@ See the [roadmap](docs/ROADMAP.md), [baseline audit](docs/AUDIT.md), and [benchm
 
 ## Migration management
 
-Use `plan`, `policy` and `diff` with repository evidence exported by `scan --evidence`.
+Use `inventory` to combine repository evidence with SSH, PKI, TLS and dependency reports. Use `plan`, `policy` and `diff` with the combined inventory or with repository evidence alone.
 See [migration management](docs/MIGRATION_MANAGEMENT.md) for scenario weights, policy gates and export formats.
 
 ## Dashboard
