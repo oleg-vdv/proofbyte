@@ -39,6 +39,21 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+      - name: Generate production dependency SBOM
+        run: |
+          npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/proofbyte-sbom.cdx.json"
+          jq -e '
+            ([.metadata.component, .components[]] | map(."bom-ref")) as $refs
+            | .bomFormat == "CycloneDX"
+              and .metadata.component.name == "proofbyte"
+              and (.components | length > 0)
+              and ([.dependencies[] | .ref, .dependsOn[]] - $refs | length == 0)
+          ' "$RUNNER_TEMP/proofbyte-sbom.cdx.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: proofbyte-production-sbom
+          path: ${{ runner.temp }}/proofbyte-sbom.cdx.json
+          if-no-files-found: error
       - name: Check changed files
         if: github.event_name == 'pull_request'
         env:

@@ -10,20 +10,13 @@ Do not open public issues for security problems. We aim to acknowledge reports w
 
 pqc-radar is designed to be safe to run on sensitive codebases:
 
-- **Offline by default.** The `scan` command makes **no network calls** — it only reads
-  files under the path you pass and writes only the output files you specify. The
-  explicit `scan-tls` command is the sole network feature: it performs one TLS handshake
-  per endpoint **you name on the command line**, sends no application data, and never
-  probes anything you did not list.
-- **Zero runtime dependencies.** The published package depends on nothing but the Node.js
-  standard library, minimizing supply-chain surface.
-- **No file content leaves the machine.** Reports contain file paths, line numbers, and
-  single-line snippets from your code; review them before sharing externally.
+- **Local discovery.** Source discovery reads the selected tree locally. Live TLS checks connect to explicitly named endpoints. The optional assistant can contact a configured model provider.
+- **Production dependencies.** CI generates a CycloneDX software bill of materials for the npm workspaces from the committed lockfile. Download the `proofbyte-production-sbom` artifact from the CI run for the revision you deploy. To reproduce it at the repository root, run `npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > proofbyte-sbom.cdx.json`. Its scope is the production npm dependency graph. Container images, the host runtime and build tools require separate inventories.
+- **Source evidence.** Discovery reports contain locations and cryptographic metadata. Review paths and operational details before sharing an export.
 - **Symlinks are not followed** during directory walks; files larger than 1 MB and
   well-known dependency/build directories are skipped.
 - **Read-only by design.** The scanner never modifies the code it analyzes.
 
 ## Scope notes
 
-v0 detection is pattern-based. Absence of findings is **not** proof of absence of
-quantum-vulnerable cryptography — treat reports as discovery artifacts, not certification.
+Detection coverage depends on the scan mode, language and API. Consult the [coverage and limitations](docs/LIMITATIONS.md) when interpreting a scan with no findings.
