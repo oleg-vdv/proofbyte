@@ -59,7 +59,7 @@ export async function draftMigration(assets: Asset[], id: string, provider?: Ass
     version: 1, kind: 'migration-assistant-draft', state: 'awaiting-review',
     provider: provider?.name ?? 'offline-rules',
     asset: { id, algorithm: asset.algorithm, purpose: asset.purpose, confidence: asset.confidence },
-    evidence: occurrences.filter(isConfirmed).map(({ file, line, ruleId, source }) => ({ file, line, ruleId, source })),
+    evidence: occurrences.filter(isConfirmed).map(({ file, line, ruleId, source, locationKind }) => ({ file, line, ruleId, source, locationKind })),
     rationale: registry?.quantumRisk ?? 'Review the verified cryptographic purpose against applicable standards.',
     recommendation: plan.alternative,
     sources: [...sources],

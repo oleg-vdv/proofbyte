@@ -3,7 +3,10 @@ import { parse } from 'yaml';
 import type { Evidence } from './evidence.ts';
 
 export type Asset = Pick<Evidence, 'assetId' | 'algorithm' | 'primitive' | 'purpose' | 'keySize' |
-  'source' | 'confidence' | 'status' | 'file' | 'line' | 'ruleId' | 'library' | 'mode' | 'context'>;
+  'source' | 'confidence' | 'status' | 'file' | 'ruleId' | 'library' | 'mode' | 'context'> & {
+  line: number | null;
+  locationKind?: 'endpoint';
+};
 
 export function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object');
@@ -30,7 +33,7 @@ export function isConfirmed(asset: Asset) {
 export function readInventory(value: unknown): Asset[] {
   const document = object(value);
   if (document.version !== 1 || !Array.isArray(document.occurrences)) {
-    throw new Error('Expected version 1 evidence JSON from scan --evidence');
+    throw new Error('Expected version 1 evidence or unified inventory JSON');
   }
   return document.occurrences.map((value, index) => {
     const item = object(value);
@@ -38,7 +41,8 @@ export function readInventory(value: unknown): Asset[] {
       if (typeof item[field] !== 'string' || !item[field]) throw new Error(`Invalid occurrence ${index + 1}: ${field}`);
     }
     if (evidenceRank(item.confidence) < 0 || !activeStatuses.has(String(item.status)) ||
-        !Number.isSafeInteger(item.line) || Number(item.line) < 1 ||
+        (item.line !== null && (!Number.isSafeInteger(item.line) || Number(item.line) < 1)) ||
+        (item.locationKind !== undefined && (item.locationKind !== 'endpoint' || item.line !== null)) ||
         (item.keySize !== 'UNKNOWN' && (!Number.isSafeInteger(item.keySize) || Number(item.keySize) < 1))) {
       throw new Error(`Invalid occurrence ${index + 1}: evidence, location or key size`);
     }

@@ -130,10 +130,12 @@ export function policySarif(decisions: Decision[]) {
       results: applicable.map((item) => ({
         ruleId: item.rule, level: item.status === 'violation' ? 'error' : 'note',
         message: { text: item.reason },
-        locations: [{ physicalLocation: {
-          artifactLocation: { uri: item.evidence.file.split('/').map(encodeURIComponent).join('/') },
-          region: { startLine: item.evidence.line },
-        } }],
+        locations: [item.evidence.locationKind === 'endpoint'
+          ? { logicalLocations: [{ fullyQualifiedName: item.evidence.file, kind: 'endpoint' }] }
+          : { physicalLocation: {
+            artifactLocation: { uri: item.evidence.file.split('/').map(encodeURIComponent).join('/') },
+            ...(item.evidence.line === null ? {} : { region: { startLine: item.evidence.line } }),
+          } }],
         properties: { assetId: item.assetId, policyStatus: item.status },
       })),
     }],
