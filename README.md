@@ -93,6 +93,11 @@ and sends no payload beyond the TLS handshake. See [SECURITY.md](SECURITY.md).
 
 See the [roadmap](docs/ROADMAP.md), [baseline audit](docs/AUDIT.md), and [benchmark methodology](docs/BENCHMARK_METHODOLOGY.md). Use discovery results to plan verification and migration. Deployment, ownership and business risk require additional evidence.
 
+## Migration management
+
+Use `plan`, `policy` and `diff` with repository evidence exported by `scan --evidence`.
+See [migration management](docs/MIGRATION_MANAGEMENT.md) for scenario weights, policy gates and export formats.
+
 ## Development
 
 ```bash
