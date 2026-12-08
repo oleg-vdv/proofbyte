@@ -6,7 +6,7 @@ import { buildReport } from './report.ts';
 import { buildSarif } from './sarif.ts';
 import { runAssistant } from './assistant-cli.ts';
 import { runManagement } from './management-cli.ts';
-import { scanSsh } from './ssh.ts';
+import { scanEffectiveSsh, scanSsh } from './ssh.ts';
 import { buildCertificateCbom, scanPki } from './pki.ts';
 import { scanDependencies } from './dependencies.ts';
 import { scan, type ScanMode } from './scanner.ts';
@@ -22,7 +22,7 @@ Usage:
   pqc-radar policy <evidence.json> --policy <file> [--baseline <evidence.json>] [--output <file>] [--sarif <file>]
   pqc-radar diff <baseline.json> <current.json> [--policy <file>] [--output <file>]
   pqc-radar scan <path> [--mode fast|deep|hybrid] [--evidence <file>] [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
-  pqc-radar scan-ssh <path> [--json <file>]
+  pqc-radar scan-ssh <path> [--effective-config client|server] [--json <file>]
   pqc-radar scan-pki <path> [--json <file>] [--cbom <file>]
   pqc-radar scan-deps <path> [--json <file>]
   pqc-radar scan-tls <host[:port]> [more hosts...] [--json <file>] [--diagnostic] [--fail-on-findings]
@@ -94,21 +94,24 @@ function runInventory(command: 'scan-ssh' | 'scan-pki' | 'scan-deps', args: stri
   if (!args[0] || args[0].startsWith('--')) return 2;
   const root = resolve(args[0]);
   let jsonPath: string | undefined;
+  let effective: 'client' | 'server' | undefined;
   let cbomPath: string | undefined;
   for (let i = 1; i < args.length; i += 2) {
     const value = args[i + 1];
     if (!value || value.startsWith('--')) return 2;
     if (args[i] === '--json') jsonPath = value;
     else if (args[i] === '--cbom' && command === 'scan-pki') cbomPath = value;
+    else if (args[i] === '--effective-config' && command === 'scan-ssh' && !effective &&
+        (value === 'client' || value === 'server')) effective = value;
     else return 2;
   }
   const pki = command === 'scan-pki' ? scanPki(root) : undefined;
-  const result = pki ?? (command === 'scan-ssh' ? scanSsh(root) : scanDependencies(root));
+  const result = pki ?? (effective ? scanEffectiveSsh(root, effective) : command === 'scan-ssh' ? scanSsh(root) : scanDependencies(root));
   const json = JSON.stringify(result, null, 2) + '\n';
   if (cbomPath && pki) writeFileSync(cbomPath, JSON.stringify(buildCertificateCbom(pki), null, 2));
   if (jsonPath) writeFileSync(jsonPath, json);
   else if (!cbomPath) process.stdout.write(json);
-  return result.diagnostics.some((item) => item.file === '.') ? 2 : 0;
+  return result.diagnostics.some((item) => effective || item.file === '.') ? 2 : 0;
 }
 
 async function main(argv: string[]): Promise<number> {
