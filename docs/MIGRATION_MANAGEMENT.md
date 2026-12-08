@@ -70,3 +70,21 @@ policy:
 This policy is an internal example. Check applicable standards and jurisdiction separately. The gate exits 1 for new confirmed violations when enabled and 2 for invalid input. Text candidates, unverified TLS configuration and unresolved parameters can generate reviews. A baseline suppresses existing confirmed violations. Expired exceptions remain eligible to fail the gate. Exceptions match `asset_id` and `rule` and require `reason`, `owner`, `expires` (inclusive UTC date), `compensating_measures` and a nonempty `approval_history`.
 
 Diff ignores line movement for stable asset IDs. An unambiguous key-size change can be paired using algorithm, purpose, library, mode and file set. Ambiguous changes appear as additions and removals. Policy diff optionally lists new and resolved confirmed violations.
+
+### Transport policy
+
+Two optional settings apply to unified TLS and SSH inventory. Both are disabled by default.
+
+```yaml
+policy:
+  name: transport-example
+  require_pqc_tls_kex: true
+  prohibited_ssh_kex: [diffie-hellman-group1-sha1]
+  minimum_evidence: HIGH
+  unknown_result: review
+  fail_on_confirmed_policy_violation: true
+```
+
+A validated handshake with recognized classical key exchange can produce a `tls-pqc-kex` violation. A recognized hybrid or ML-KEM observation satisfies this rule for that handshake. Multiple observations for an endpoint are evaluated together; any qualifying classical observation supplies the evidence for its violation. Incomplete or unvalidated evidence goes to review when requested. A baseline suppresses previously recorded violations. TLS version alone cannot establish which key exchange was used.
+
+The `ssh-prohibited-kex` rule checks exact, case-sensitive OpenSSH names in configured replacement, appended or prepended lists. It also applies to imported effective configurations. A listed algorithm yields a review with its source location. Removal directives and public-key records do not assert an offered key exchange.

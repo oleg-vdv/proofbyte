@@ -77,3 +77,29 @@ test('CLI uses actual scan-deps and scan-ssh JSON outputs in a unified plan', (t
   assert.match(readFileSync(file('plan.md'), 'utf8'), /cryptography/);
   assert.equal(run('inventory', '--ssh', file('ssh.json'), '--output', file('unified.json')).status, 2);
 });
+
+test('protocol policy distinguishes repeated TLS handshakes, unresolved observations and SSH settings', () => {
+  const policy = readPolicy({ name: 'transport', require_pqc_tls_kex: true,
+    prohibited_ssh_kex: ['curve25519-sha256'], fail_on_confirmed_policy_violation: true });
+  const checked = { ...endpoint, status: 'classical_observed', protocol: 'TLSv1.3' };
+  const hybrid = { ...checked, status: 'hybrid_observed', keyExchange: { name: 'X25519MLKEM768' } };
+  const failed = { ...checked, ok: false, status: 'connection_failed' };
+  const config = { file: 'ssh.conf', line: 1, role: 'key-exchange', source: 'configuration', algorithm: 'curve25519-sha256' };
+  const observations = (tls: object[], operation = 'remove') => readInventory(unifyInventory({
+    tls, ssh: report([{ ...config, operation }]),
+  }));
+  const run = (tls: object[], operation?: string) => policyReport(observations(tls, operation), policy, '2026-12-08');
+  assert.equal(run([hybrid]).decisions.length, 0);
+  for (const sequence of [[hybrid, checked], [checked, hybrid]]) {
+    const result = run(sequence, 'append');
+    assert.deepEqual(result.decisions.map(row => [row.rule, row.status]).sort(),
+      [['ssh-prohibited-kex', 'review'], ['tls-pqc-kex', 'violation']]);
+    assert.equal(result.newViolations[0].evidence.algorithm, 'X25519');
+    assert.equal(result.gateFailed, true);
+  }
+  assert.equal(run([failed, hybrid]).decisions.find(row => row.rule === 'tls-pqc-kex')?.status, 'review');
+  assert.equal(run([{ ...checked, validation: { trusted: false, hostname: false } }]).gateFailed, false);
+  assert.equal(policyReport(observations([checked]), policy, '2026-12-08', observations([checked])).gateFailed, false);
+  assert.throws(() => readPolicy({ name: 'bad', prohibited_ssh_kex: ['*'] }), /exact OpenSSH/);
+  assert.throws(() => readPolicy({ name: 'bad', require_pqc_tls_kex: 'true' }), /boolean/);
+});

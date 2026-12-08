@@ -23,11 +23,15 @@ export function readPolicy(value: unknown) {
       evidenceRank(minimum) < 1 || !['review', 'ignore'].includes(String(unknown)) || !Array.isArray(exceptions)) {
     throw new Error('Invalid policy name, algorithm list, evidence threshold, unknown behavior or exceptions');
   }
+  const sshKex = input.prohibited_ssh_kex === undefined ? [] : input.prohibited_ssh_kex;
+  if (!Array.isArray(sshKex) || !sshKex.every(name => typeof name === 'string' && /^[a-z0-9][a-z0-9@._+-]{0,127}$/.test(name))) {
+    throw new Error('prohibited_ssh_kex requires exact OpenSSH algorithm names');
+  }
   const minBits = input.minimum_rsa_bits;
   if (minBits !== undefined && (!Number.isSafeInteger(minBits) || Number(minBits) <= 0)) {
     throw new Error('minimum_rsa_bits must be a positive integer');
   }
-  for (const flag of ['require_review_for_quantum_vulnerable', 'fail_on_confirmed_policy_violation']) {
+  for (const flag of ['require_review_for_quantum_vulnerable', 'fail_on_confirmed_policy_violation', 'require_pqc_tls_kex']) {
     if (input[flag] !== undefined && typeof input[flag] !== 'boolean') throw new Error(`${flag} must be boolean`);
   }
   const entries = exceptions.map((exception) => {
@@ -47,6 +51,8 @@ export function readPolicy(value: unknown) {
     minBits: minBits as number | undefined,
     minimumRank: evidenceRank(minimum),
     reviewUnknown: unknown === 'review',
+    requirePqcTlsKex: input.require_pqc_tls_kex === true,
+    prohibitedSshKex: new Set<string>(sshKex),
     quantumReview: input.require_review_for_quantum_vulnerable === true,
     gate: input.fail_on_confirmed_policy_violation === true,
     exceptions: entries,
@@ -69,10 +75,10 @@ export function checkPolicy(assets: Asset[], policy: ReturnType<typeof readPolic
   for (const [, occurrences] of groupAssets(assets.filter((asset) => !['False positive', 'Migrated'].includes(asset.status)))) {
     const asset = representative(occurrences);
     const algorithm = canonical(asset.algorithm);
-    const confirmed = isConfirmed(asset) && evidenceRank(asset.confidence) >= policy.minimumRank;
-    const add = (rule: string, reason: string, violation: boolean) => {
+    const add = (rule: string, reason: string, violation: boolean, evidence = asset) => {
+      const confirmed = isConfirmed(evidence) && evidenceRank(evidence.confidence) >= policy.minimumRank;
       const decision: Decision = {
-        assetId: asset.assetId, algorithm: asset.algorithm, rule, reason, evidence: asset,
+        assetId: evidence.assetId, algorithm: evidence.algorithm, rule, reason, evidence,
         status: confirmed && violation ? 'violation' : 'review',
       };
       const exception = policy.exceptions.find((item) =>
@@ -81,6 +87,26 @@ export function checkPolicy(assets: Asset[], policy: ReturnType<typeof readPolic
       decisions.push(decision);
     };
 
+    if (policy.requirePqcTlsKex) {
+      const observations = occurrences.filter(item => item.mode === 'TLS' && item.ruleId === 'tls-kex' &&
+        item.source === 'runtime_observation' && item.locationKind === 'endpoint');
+      // One endpoint can have several handshakes. A compliant observation cannot
+      // dismiss a classical exchange observed on the same endpoint.
+      const classical = observations.find(item => item.status === 'Runtime observed' &&
+        evidenceRank(item.confidence) >= policy.minimumRank && ['X25519', 'ECDH', 'DH'].includes(item.algorithm));
+      const unresolved = observations.find(item => item.status !== 'Runtime observed' ||
+        evidenceRank(item.confidence) < policy.minimumRank || !['Hybrid', 'ML-KEM', 'X25519', 'ECDH', 'DH'].includes(item.algorithm));
+      if (classical) add('tls-pqc-kex', 'Validated TLS handshake negotiated classical key exchange', true, classical);
+      else if (unresolved && policy.reviewUnknown) add('tls-pqc-kex', 'TLS key exchange needs validated runtime evidence', false, unresolved);
+    }
+    if (policy.prohibitedSshKex.size) {
+      const configured = occurrences.find(item => {
+        if (item.mode !== 'SSH' || item.ruleId !== 'ssh-config-option' || item.source !== 'configuration') return false;
+        const [role, operation, name] = item.context.split(' / ');
+        return role === 'key-exchange' && ['replace', 'append', 'prepend'].includes(operation) && policy.prohibitedSshKex.has(name);
+      });
+      if (configured) add('ssh-prohibited-kex', 'SSH configuration lists a prohibited key exchange; verify session negotiation', false, configured);
+    }
     if (policy.prohibited.has(algorithm)) add('prohibited-algorithm', 'Algorithm matches the prohibited list', true);
     if (policy.minBits && /^RSA(?:$|[- (])/.test(algorithm)) {
       if (typeof asset.keySize === 'number' && asset.keySize < policy.minBits) {
