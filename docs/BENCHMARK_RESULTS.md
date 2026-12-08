@@ -26,3 +26,13 @@ ProofByte missed both helper and constructor wrappers. CBOMkit found both helper
 ### Follow-up after adding Java digest wrapper analysis
 
 Repeating the same source-only comparison with the frozen labels gave ProofByte 8 TP, 0 FP, 0 FN and 8 TN (0.581 s). CBOMkit again recorded 4 TP, 2 FP, 4 FN and 8 TN (5.596 s). ProofByte reported all eight as MEDIUM-confidence candidates. The implementation was informed by the baseline misses, so this follow-up measures regression coverage on a known corpus. It does not estimate general Java accuracy. [Per-location follow-up](../benchmarks/okio/java-wrapper-results.json)
+
+### Purpose and policy decisions on the 400-case regression corpus
+
+| Mode | Purpose TP / FP / FN / TN | Purpose F1 | Policy TP / FP / FN / TN | Policy F1 |
+|---|---|---:|---|---:|
+| fast | 60 / 100 / 160 / 140 | 0.316 | 60 / 60 / 64 / 236 | 0.492 |
+| deep | 200 / 0 / 20 / 180 | 0.952 | 104 / 0 / 20 / 276 | 0.912 |
+| hybrid | 220 / 0 / 0 / 180 | 1.000 | 124 / 0 / 0 / 276 | 1.000 |
+
+Measured with `node benchmarks/run.mjs`. The 124 expected decisions comprise 24 violations and 100 reviews across 400 isolated scenarios. These counts measure regression behavior on the generated corpus. Protocol-specific handshake and SSH configuration decisions have separate integration tests.

@@ -4,6 +4,17 @@ const hash = "import * as crypto from 'node:crypto';";
 const row = (family, source, expected, why, extension = 'ts') => ({ family, source, expected, why, extension });
 const hit = (algorithm, line, status = 'Statically verified', keySize = 'UNKNOWN') => ({ algorithm, line, status, keySize });
 
+// Labels describe the operation visible at the call site.
+const purposes = { sha2: 'hash', md5: 'hash', ed25519: 'signature', x25519: 'key-agreement', 'ml-kem': 'key-encapsulation' };
+const policyLabels = {
+  md5: ['prohibited-algorithm', 'violation'],
+  'rsa-namespace': ['minimum-rsa-bits', 'review'],
+  'pattern-java': ['minimum-rsa-bits', 'review'],
+  dynamic: ['unknown-observation', 'review'],
+  'unsupported-wrapper': ['unknown-observation', 'review'],
+  'nginx-legacy': ['prohibited-tls-configuration', 'review'],
+};
+
 export function corpus() {
   return Array.from({ length: 20 }, (_, i) => {
     const key = `keyType${i}`;
@@ -34,7 +45,9 @@ export function corpus() {
       ...item,
       file: `${item.family}-${i}.${item.extension}`,
       source: '\n'.repeat(i) + item.source,
-      expected: item.expected && { ...item.expected, line: item.expected.line + i },
+      policyDecision: item.family === 'rsa-constant' && bits < 3072 ? ['minimum-rsa-bits', 'violation'] :
+        policyLabels[item.family] ?? null,
+      expected: item.expected && { ...item.expected, purpose: purposes[item.family] ?? 'UNKNOWN', line: item.expected.line + i },
     }));
   }).flat();
 }
