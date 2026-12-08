@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { X509Certificate } from 'node:crypto';
 import { scanDependencies } from '../dist/dependencies.js';
 import { buildCertificateCbom, scanPki } from '../dist/pki.js';
-import { scanSsh } from '../dist/ssh.js';
+import { scanEffectiveSsh, scanSsh } from '../dist/ssh.js';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'proofbyte-infra-'));
@@ -47,6 +47,30 @@ test('SSH records public metadata, configured roles and scoped includes', (t) =>
   assert.equal(result.diagnostics.length, 1);
   assert.ok(!JSON.stringify(result).includes('example.invalid'));
   assert.ok(!JSON.stringify(result).includes(blob));
+});
+
+test('effective SSH snapshots preserve ordered algorithm choices and discard host and user data', t => {
+  const { root, put } = fixture(t);
+  const algorithms = ['kexalgorithms mlkem768x25519-sha256,curve25519-sha256',
+    'hostkeyalgorithms ssh-ed25519', 'ciphers aes128-ctr', 'macs hmac-sha2-256'];
+  for (const mode of ['client', 'server'] as const) {
+    const context = mode === 'client' ? ['host private.invalid', 'user hidden'] : ['listenaddress 0.0.0.0:22'];
+    const lines = [...context, 'port 22', ...algorithms];
+    put(mode, lines.join('\n'));
+    const snapshot = scanEffectiveSsh(join(root, mode), mode);
+    assert.deepEqual(snapshot.diagnostics, []);
+    assert.equal(snapshot.records.length, 5);
+    assert.deepEqual(snapshot.records.slice(0, 2).map(r => [r.algorithm, r.hybrid, r.effectiveConfig]), [
+      ['mlkem768x25519-sha256', true, mode], ['curve25519-sha256', false, mode],
+    ]);
+    assert.doesNotMatch(JSON.stringify(snapshot), /hidden|private\.invalid|0\.0\.0\.0/);
+    for (const extra of ['Match all', 'Include a.conf', 'macs +hmac-sha2-256']) {
+      put(mode, [...lines, extra].join('\n'));
+      const invalid = scanEffectiveSsh(join(root, mode), mode);
+      assert.equal(invalid.records.length, 0);
+      assert.equal(invalid.diagnostics.length, 1);
+    }
+  }
 });
 
 test('dependency formats preserve version, provenance and unknown capability', (t) => {
