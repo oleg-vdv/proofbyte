@@ -88,10 +88,17 @@ test('PKI reads PEM and DER, separates signature from key and exports one CBOM c
     return;
   }
   put('cert.crt', new X509Certificate(readFileSync(pem)).raw);
+  for (const [form, name] of [['PEM', 'bundle.pem'], ['DER', 'bundle.p7b']]) {
+    const bundle = spawnSync('openssl', ['crl2pkcs7', '-nocrl', '-certfile', pem, '-outform', form]);
+    assert.equal(bundle.status, 0);
+    put(name, bundle.stdout);
+  }
+  put('broken.p7c', Buffer.from([0x30, 0x01]));
   put('invalid.cer', 'not a certificate');
   const result = scanPki(root);
-  assert.equal(result.records.length, 2);
-  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.records.length, 4);
+  assert.equal(result.diagnostics.length, 2);
+  assert.equal(new Set(result.records.map(item => item.fingerprint256)).size, 1);
   const [record] = result.records;
   assert.equal(record.publicKeyBits, 2048);
   assert.equal(record.publicKeyAlgorithm, 'rsa');
