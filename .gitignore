@@ -12,3 +12,6 @@ ves-profil.md
 *-profil.md
 *.sarif
 tls-check.json
+
+# Dashboard runtime state and local credential configuration
+/dashboard/data/

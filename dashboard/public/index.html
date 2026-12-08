@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProofByte · Crypto Intelligence</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main class="signin" id="signin">
+    <form id="login">
+      <div class="brand"><span class="mark" aria-hidden="true">P</span> ProofByte</div>
+      <h1>Sign in</h1>
+      <label for="access">Access token</label>
+      <input id="access" type="password" required autocomplete="off" spellcheck="false">
+      <button class="primary">Continue</button>
+      <p id="login-error" role="alert"></p>
+    </form>
+  </main>
+  <div class="layout" id="workspace" hidden>
+    <aside>
+      <div class="brand"><span class="mark" aria-hidden="true">P</span> ProofByte</div>
+      <nav id="navigation" aria-label="Dashboard"></nav>
+      <div class="session">
+        <div id="identity"></div>
+        <button id="logout">Sign out</button>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="toolbar">
+        <div><label for="project">Project</label><select id="project"></select></div>
+        <button id="add-project" hidden>New project</button>
+      </header>
+      <div class="heading">
+        <div><h1 id="title"></h1><p id="subtitle"></p></div>
+        <span class="demo" id="demo" hidden>Demo data</span>
+      </div>
+      <div id="notice" role="status"></div>
+      <section id="content" aria-labelledby="title"></section>
+    </main>
+  </div>
+  <dialog id="project-dialog">
+    <form id="project-form">
+      <h2>New project</h2>
+      <label for="project-name">Project name</label>
+      <input id="project-name" maxlength="120" required>
+      <label class="checkbox"><input id="project-demo" type="checkbox"> Start with demo data</label>
+      <p id="project-error" role="alert"></p>
+      <div class="actions"><button id="cancel-project" type="button">Cancel</button><button class="primary">Create project</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

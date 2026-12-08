@@ -1,0 +1,29 @@
+services:
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    user: "${PROOFBYTE_UID:-1000}:${PROOFBYTE_GID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:${PROOFBYTE_PORT:-3000}:3000"
+    volumes:
+      - type: bind
+        source: ./dashboard/data/database
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./dashboard/data/credentials.json
+        target: /run/proofbyte/credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
