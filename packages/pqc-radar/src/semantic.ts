@@ -79,9 +79,30 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
     }
   }
 
+  function replacesLoader(node: ts.Node): boolean {
+    if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.left.text === 'require' &&
+        node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) return true;
+    return ts.forEachChild(node, replacesLoaderOrContinue) ?? false;
+  }
+  function replacesLoaderOrContinue(node: ts.Node): true | undefined {
+    return replacesLoader(node) || undefined;
+  }
+  const commonJsLoader = /\.c[jt]s$/i.test(file) && !replacesLoader(source);
+
+  function requiredCrypto(node: ts.Expression | undefined): boolean {
+    if (!commonJsLoader || !node || !ts.isCallExpression(node) ||
+        !ts.isIdentifier(node.expression) || node.expression.text !== 'require' ||
+        node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0]) ||
+        !sources.has(node.arguments[0].text)) return false;
+    // A source-local function or parameter named require is not Node's loader.
+    return !checker.getSymbolAtLocation(node.expression)?.declarations?.length;
+  }
+
   function api(node: ts.Expression, budget = 24): string | undefined {
     if (budget === 0) return;
+    if (ts.isPropertyAccessExpression(node) && requiredCrypto(node.expression)) return node.name.text;
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      if (requiredCrypto(initializer(node.expression))) return node.name.text;
       const declaration = checker.getSymbolAtLocation(node.expression)?.declarations?.[0];
       const clause = declaration && (ts.isNamespaceImport(declaration) ? declaration.parent :
         ts.isImportClause(declaration) ? declaration : undefined);
@@ -92,6 +113,14 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
     }
     if (!ts.isIdentifier(node)) return;
     const declaration = checker.getSymbolAtLocation(node)?.declarations?.[0];
+    if (declaration && ts.isBindingElement(declaration) && ts.isObjectBindingPattern(declaration.parent) &&
+        !declaration.dotDotDotToken && !declaration.initializer) {
+      const variable = declaration.parent.parent;
+      const property = declaration.propertyName ?? declaration.name;
+      if (ts.isVariableDeclaration(variable) && ts.isVariableDeclarationList(variable.parent) &&
+          (variable.parent.flags & ts.NodeFlags.Const) && variable.end < node.getStart(source) &&
+          ts.isIdentifier(property) && requiredCrypto(variable.initializer)) return property.text;
+    }
     if (declaration && ts.isImportSpecifier(declaration)) {
       const clause = declaration.parent.parent;
       const module = clause.parent.moduleSpecifier;

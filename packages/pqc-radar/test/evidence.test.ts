@@ -75,3 +75,29 @@ test('reports incomplete scans and keeps source secrets out of findings', (t) =>
   assert.equal(spawnSync(process.execPath, [cli, 'scan', join(root, 'absent')]).status, 2);
   assert.equal(spawnSync(process.execPath, [cli, 'scan', root, '--evidence']).status, 2);
 });
+
+test('resolves CommonJS crypto bindings with a literal module and an unshadowed loader', (t) => {
+  const { root, write } = project(t);
+  const source = [
+    "const { createHash: digest } = require('node:crypto');",
+    "const crypto = require('crypto');",
+    "crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });",
+    "digest('md5');",
+    "require('node:crypto').createHash('sha1');",
+    "function local(require) { require('crypto').createHash('sha1'); }",
+    "function other(digest) { digest('md5'); }",
+    "require('other').createHash('sha1');",
+    "require(process.argv[2]).createHash('sha1');",
+  ].join('\n');
+  for (const extension of ['cjs', 'cts']) write('module.' + extension, source);
+  write('reassigned.cjs', "require = id => ({}); require('crypto').createHash('sha1');");
+  write('shadowed.cjs', "function require(id) { return {}; } require('crypto').createHash('md5');");
+  const result = buildEvidence(scan(root, 'deep'));
+  for (const extension of ['cjs', 'cts']) {
+    assert.deepEqual(result.occurrences.filter(item => item.file.endsWith('module.' + extension))
+      .map(item => [item.line, item.algorithm, item.confidence]), [
+      [3, 'RSA', 'HIGH'], [4, 'MD5', 'HIGH'], [5, 'SHA-1', 'HIGH'],
+    ]);
+  }
+  assert.equal(result.occurrences.length, 6);
+});
