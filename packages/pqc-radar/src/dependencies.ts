@@ -12,7 +12,8 @@ interface Dependency {
   relation: Relation;
   source: 'dependency';
   cryptoCapabilities: string;
-  pqcSupport: 'UNKNOWN';
+  pqcSupport: 'UNKNOWN' | 'documented_upstream';
+  pqcEvidence?: { algorithms: string[]; sources: string[]; reviewedOn: string };
 }
 
 const files = new Set([
@@ -27,6 +28,24 @@ const hints = new Map([
   ['github.com/cloudflare/circl', 'Classical and post-quantum primitives'],
   ['ring', 'General-purpose cryptography'], ['rustls', 'TLS'], ['libsodium-wrappers', 'General-purpose cryptography'],
 ]);
+// Keys are exact upstream coordinates. The evidence describes a release,
+// independently of what was built, linked, enabled or used by a project.
+const circl = {
+  algorithms: ['ML-KEM', 'ML-DSA'],
+  sources: ['kem/mlkem', 'sign/mldsa'].map(path =>
+    'https://github.com/cloudflare/circl/tree/c6d33e35234ebf5c4319d12ae7d77d7d17053e56/' + path),
+  reviewedOn: '2026-12-08',
+};
+const openssl = {
+  algorithms: ['ML-KEM', 'ML-DSA', 'SLH-DSA'],
+  sources: ['https://github.com/openssl/openssl/blob/636dfadc70ce26f2473870570bfd9ec352806b1d/NEWS.md'],
+  reviewedOn: '2026-12-08',
+};
+const upstreamPackages = new Map([
+  ['pkg:golang/github.com/cloudflare/circl@v1.6.1', { name: 'github.com/cloudflare/circl', version: 'v1.6.1', evidence: circl }],
+  ['pkg:github/openssl/openssl@openssl-3.5.0', { name: 'openssl/openssl', version: 'openssl-3.5.0', evidence: openssl }],
+]);
+
 const obj = (data: unknown): Record<string, unknown> =>
   data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
 const list = (data: unknown): unknown[] => Array.isArray(data) ? data : [];
@@ -38,15 +57,18 @@ export function scanDependencies(root: string) {
       const text = buffer.toString('utf8');
       const filename = basename(file);
       const found = new Map<string, Dependency>();
-      function add(ecosystem: string, name: unknown, version: unknown, relation: Relation = 'UNKNOWN') {
+      function add(ecosystem: string, name: unknown, version: unknown, relation: Relation = 'UNKNOWN', purl?: unknown) {
         if (typeof name !== 'string' || !/^[a-zA-Z0-9_@/.:+-]{1,300}$/.test(name)) return;
         const safeVersion = typeof version === 'string' && /^[a-zA-Z0-9_+.*^~<>=!|, -]{1,120}$/.test(version)
           ? version : 'UNKNOWN';
         const key = JSON.stringify([ecosystem, name, safeVersion]);
         const existing = found.get(key);
         if (!existing || existing.relation === 'UNKNOWN' || relation === 'direct') {
+          const release = typeof purl === 'string' ? upstreamPackages.get(purl) : undefined;
+          const documented = release && release.name === name && release.version === safeVersion ? release.evidence : undefined;
           found.set(key, { file, ecosystem, name, version: safeVersion, relation, source: 'dependency',
-            cryptoCapabilities: hints.get(name.toLowerCase()) ?? 'UNKNOWN', pqcSupport: 'UNKNOWN' });
+            cryptoCapabilities: hints.get(name.toLowerCase()) ?? 'UNKNOWN', pqcSupport: documented ? 'documented_upstream' : 'UNKNOWN',
+            ...(documented && { pqcEvidence: documented }) });
         }
       }
       const unsupported = () => diagnostics.push({ file, reason: 'Unsupported dependency format or version' });
@@ -132,7 +154,7 @@ export function scanDependencies(root: string) {
               const ref = component['bom-ref'];
               const pkgType = typeof component.purl === 'string' ? /^pkg:([a-z0-9.+-]+)\//.exec(component.purl)?.[1] : undefined;
               const name = typeof component.group === 'string' ? `${component.group}${pkgType === 'maven' ? ':' : '/'}${component.name}` : component.name;
-              add(pkgType ?? 'cyclonedx', name, component.version, direct.has(ref) ? 'direct' : 'UNKNOWN');
+              add(pkgType ?? 'cyclonedx', name, component.version, direct.has(ref) ? 'direct' : 'UNKNOWN', component.purl);
               visit(list(component.components), depth + 1);
             }
           };

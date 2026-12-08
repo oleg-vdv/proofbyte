@@ -114,3 +114,24 @@ test('inventory CLI writes JSON and skips symlink inputs where supported', (t) =
   assert.equal(result.records.length, 1);
   if (process.platform !== 'win32') assert.equal(result.diagnostics[0].reason, 'Symbolic link skipped');
 });
+
+test('CycloneDX capability evidence requires the reviewed coordinate and matching metadata', (t) => {
+  const { root, put } = fixture(t);
+  const name = 'github.com/cloudflare/circl';
+  const version = 'v1.6.1';
+  const purl = 'pkg:golang/github.com/cloudflare/circl@v1.6.1';
+  put('catalog.cdx.json', JSON.stringify({ bomFormat: 'CycloneDX', components: [
+    { name, version, purl },
+    { name, version: 'v1.6.2', purl },
+    { name: 'mirror', version, purl },
+    { name, version, purl: 'pkg:npm/circl@1.6.1' },
+    { group: 'openssl', name: 'openssl', version: 'openssl-3.5.0', purl: 'pkg:github/openssl/openssl@openssl-3.5.0' },
+  ] }));
+  const result = scanDependencies(root);
+  assert.deepEqual(result.diagnostics, []);
+  const known = result.records.filter(item => item.pqcSupport === 'documented_upstream');
+  assert.deepEqual(known.map(item => item.pqcEvidence?.algorithms), [
+    ['ML-KEM', 'ML-DSA'], ['ML-KEM', 'ML-DSA', 'SLH-DSA'],
+  ]);
+  assert.equal(result.records.filter(item => item.pqcSupport === 'UNKNOWN').length, 3);
+});
