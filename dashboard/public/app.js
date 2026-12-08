@@ -3,7 +3,7 @@ const titles = {
   overview: 'Overview', projects: 'Projects', inventory: 'Cryptographic inventory', exposure: 'Quantum exposure',
   tls: 'TLS', ssh: 'SSH', certificates: 'Certificates', dependencies: 'Dependencies',
   plan: 'Migration roadmap', policy: 'Policies', threats: 'Threat intelligence',
-  reports: 'Reports', audit: 'Audit history', settings: 'Settings',
+  drafts: 'Migration draft reviews', reports: 'Reports', audit: 'Audit history', settings: 'Settings',
 };
 const columns = {
   inventory: ['algorithm', 'purpose', 'keySize', 'status', 'confidence', 'file', 'line'],
@@ -114,6 +114,48 @@ function download(document, name) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
+function showDraft(host, data, projectId, reload) {
+  host.append(node('pre', JSON.stringify(data.document, null, 2), 'panel'));
+  if (data.review) {
+    table(host, [data.review], ['decision', 'reviewer', 'reviewedAt', 'note', 'verification']);
+    return;
+  }
+  if (user.role !== 'admin') {
+    host.append(node('p', 'Awaiting administrator review.'));
+    return;
+  }
+  const form = node('form', undefined, 'actions');
+  const note = node('textarea');
+  note.required = true;
+  note.maxLength = 4000;
+  const label = node('label', 'Decision rationale');
+  label.append(note);
+  form.append(label);
+  for (const decision of ['approve', 'reject']) {
+    const button = node('button', decision === 'approve' ? 'Approve draft' : 'Reject draft');
+    button.type = 'submit';
+    button.value = decision;
+    form.append(button);
+  }
+  const message = node('p');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!event.submitter || !note.value.trim()) return;
+    const decision = event.submitter.value;
+    for (const button of form.querySelectorAll('button')) button.disabled = true;
+    try {
+      await api(`projects/${projectId}/reviews`, {
+        snapshotId: data.id, draftSha256: data.draftSha256, decision, note: note.value.trim(),
+      });
+      if (host.isConnected) await reload();
+    } catch (error) {
+      message.textContent = error.message;
+      for (const button of form.querySelectorAll('button')) button.disabled = false;
+    }
+  });
+  host.append(form, message);
+}
+
 async function refresh() {
   const version = ++revision;
   const host = node('div');
@@ -182,6 +224,7 @@ async function refresh() {
       let load = 0;
       async function renderSnapshot() {
         const request = ++load;
+        records.replaceChildren();
         exportButton.disabled = true;
         const data = snapshot.value ? await api(path + '?snapshot=' + snapshot.value) : null;
         if (revision !== version || request !== load) return;
@@ -194,7 +237,8 @@ async function refresh() {
         exportButton.onclick = () => download(data.document, activePage + '-' + data.id + '.json');
         const result = data.document;
         const rows = result.occurrences ?? result.cards ?? result.decisions ?? result.records ?? result;
-        if (activePage === 'reports') records.append(node('p', 'Report archived. Use Download JSON to retrieve it.', 'panel'));
+        if (activePage === 'drafts') showDraft(records, data, project.id, renderSnapshot);
+        else if (activePage === 'reports') records.append(node('p', 'Report archived. Use Download JSON to retrieve it.', 'panel'));
         else table(records, rows, columns[activePage]);
       }
       snapshot.addEventListener('change', () => renderSnapshot().catch((error) => {
