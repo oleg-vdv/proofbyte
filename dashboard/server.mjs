@@ -67,6 +67,9 @@ function validSnapshot(section, value) {
     case 'plan': return isRecord(value) && value.version === 1 && isList(value.cards);
     case 'policy': return isRecord(value) && value.version === 1 && isList(value.decisions);
     case 'tls': return isList(value);
+    case 'drafts': return isRecord(value) && value.version === 1 && value.kind === 'migration-assistant-draft' &&
+      value.state === 'awaiting-review' && typeof value.asset?.id === 'string' && value.asset.id.length > 0 &&
+      isList(value.checks) && value.checks.length > 0 && isList(value.evidence) && value.evidence.length > 0;
     case 'reports': return isRecord(value);
     default: return isRecord(value) && isList(value.records);
   }
@@ -147,6 +150,26 @@ export function dashboard({ database, credentials, threats = sourceFile }) {
         if (!match) throw new HttpError(404, 'Not found.');
         const [, id, section, history] = match;
         if (!store.project(user.tenant, id)) throw new HttpError(404, 'Project not found.');
+        if (section === 'reviews' && !history) {
+          if (get) {
+            const snapshot = Number(url.searchParams.get('snapshot'));
+            if (!Number.isSafeInteger(snapshot) || snapshot < 1) throw new HttpError(400, 'Invalid snapshot ID.');
+            const review = store.review(user.tenant, id, snapshot);
+            if (!review) throw new HttpError(404, 'Review not found.');
+            return json(response, 200, review);
+          }
+          if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+          if (user.role !== 'admin') throw new HttpError(403, 'Administrator access required.');
+          const input = await body(request);
+          if (!Number.isSafeInteger(input?.snapshotId) || input.snapshotId < 1 ||
+              typeof input.draftSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(input.draftSha256) ||
+              !['approve', 'reject'].includes(input.decision) || typeof input.note !== 'string' ||
+              !input.note.trim() || input.note.length > 4000 || Object.hasOwn(input, 'reviewer')) {
+            throw new HttpError(400, 'Supply a snapshot ID, digest, decision and note.');
+          }
+          const result = store.decide(user, id, input.snapshotId, input.draftSha256, input.decision, input.note);
+          return json(response, result.status, result.body);
+        }
         if (section === 'overview' && get && !history) return json(response, 200, overview(store, user.tenant, id));
         if (!sections.has(section)) throw new HttpError(404, 'Not found.');
         if (get && history) return json(response, 200, store.history(user.tenant, id, section));
