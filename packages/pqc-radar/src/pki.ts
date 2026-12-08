@@ -3,6 +3,7 @@ import { AsnParser } from '@peculiar/asn1-schema';
 import { Certificate, KeyUsage, id_ce_keyUsage } from '@peculiar/asn1-x509';
 import { Constructed, fromBER, Integer, ObjectIdentifier, Sequence, Set as AsnSet } from 'asn1js';
 import { extname } from 'node:path';
+import { verifyCertificatePaths, type TrustCheck } from './certificate-trust.ts';
 import { inventory } from './inventory.ts';
 
 export function certificateMetadata(cert: X509Certificate) {
@@ -33,6 +34,7 @@ export function certificateMetadata(cert: X509Certificate) {
 interface CertificateRecord extends ReturnType<typeof certificateMetadata> {
   file: string;
   issuerFingerprint: string;
+  trust?: TrustCheck;
 }
 
 // RFC 5652 ContentInfo / SignedData. Preserve the original certificate bytes
@@ -55,7 +57,7 @@ function pkcs7Certificates(data: Buffer): Buffer[] {
     .map(cert => Buffer.from(cert.valueBeforeDecodeView));
 }
 
-export function scanPki(root: string) {
+export function scanPki(root: string, anchor?: string) {
   const certificates = new Map<string, X509Certificate>();
   const result = inventory<CertificateRecord>(root,
     (name) => ['.pem', '.der', '.crt', '.cer', '.p7b', '.p7c', '.p12', '.pfx'].includes(extname(name).toLowerCase()),
@@ -108,6 +110,10 @@ export function scanPki(root: string) {
       }
     }
   }
+  if (anchor) {
+    const trust = verifyCertificatePaths(certificates, anchor, result.diagnostics);
+    for (const record of result.records) record.trust = trust.get(record.fingerprint256);
+  }
   return result;
 }
 
@@ -136,6 +142,11 @@ export function buildCertificateCbom(result: ReturnType<typeof scanPki>) {
           { name: 'proofbyte:public-key-bits', value: String(record.publicKeyBits) },
           { name: 'proofbyte:signature-algorithm', value: record.signatureAlgorithm },
           { name: 'proofbyte:signature-oid', value: record.signatureAlgorithmOid },
+          ...(record.trust ? [
+            { name: 'proofbyte:path-status', value: record.trust.status },
+            { name: 'proofbyte:trust-anchor-sha256', value: record.trust.anchor },
+            { name: 'proofbyte:path-checked-at', value: record.trust.checkedAt },
+          ] : []),
         ],
         evidence: { occurrences: [...new Set(occurrences.map((item) => item.file))].map((location) => ({ location })) },
       };
