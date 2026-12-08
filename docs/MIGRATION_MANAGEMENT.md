@@ -4,12 +4,20 @@ Build the repository with `npm ci && npm run build`. The commands below use `pqc
 
 ```sh
 pqc-radar scan ./project --mode hybrid --evidence inventory.json --cbom inventory-cbom.json
-pqc-radar plan inventory.json --context context.yaml --horizon 5,10,15,20 --output plan.json --report plan.md --csv plan.csv
-pqc-radar policy inventory.json --policy policy.yaml --baseline baseline.json --output policy-result.json --sarif policy.sarif
-pqc-radar diff baseline.json inventory.json --policy policy.yaml --output diff.json
+pqc-radar inventory --source inventory.json --ssh ssh.json --pki pki.json --tls tls.json --deps deps.json --output unified.json
+pqc-radar plan unified.json --context context.yaml --horizon 5,10,15,20 --output plan.json --report plan.md --csv plan.csv
+pqc-radar policy unified.json --policy policy.yaml --baseline baseline.json --output policy-result.json --sarif policy.sarif
+pqc-radar diff baseline.json unified.json --policy policy.yaml --output diff.json
 ```
 
-The commands consume version 1 repository-discovery evidence. SSH, PKI, dependency and TLS endpoint reports have separate schemas. Consolidating those reports into migration inventory requires an explicit integration step. Discovery retains CBOM export. Use policy SARIF for findings with source locations and JSON, Markdown or CSV for planning.
+The commands accept either version 1 repository evidence or a combined report from `pqc-radar inventory`. Supply any combination of input files. The utility reads JSON produced by the scanner commands and saves provenance and per-report diagnostics. An explicit output path must be new. Discovery retains CBOM export. Use policy SARIF for findings with file or endpoint locations and JSON, Markdown or CSV for planning.
+
+- SSH public-key records preserve declared roles and fingerprints. Configuration operations remain review candidates because inclusion and effective settings can vary. Revoked entries are retained for review.
+- PKI creates separate records for the subject key and the issuer signature. The subject key size is not assigned to the issuer signature. Recognized objects and algorithms count as observations from the certificate, with separate trust and chain checks still required.
+- TLS imports the protocol and recognized negotiated group. A successful trusted handshake with hostname verification can produce confirmed runtime evidence. Failed or diagnostic handshakes without validation remain unconfirmed. Endpoint SARIF findings use a logical location.
+- Dependencies retain package, ecosystem, resolved version and relationship. Presence remains a review candidate for cryptographic use.
+
+File-level and endpoint observations use a null line. Use the `inputs` diagnostics when judging completeness. Baselines should use the same project scope and report inputs.
 
 ## Risk scenarios
 
