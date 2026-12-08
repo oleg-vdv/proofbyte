@@ -17,3 +17,22 @@ The review command records an operator-supplied decision and a SHA-256 digest of
 By default the CLI uses deterministic rules with no network calls. Use `--ollama-model <installed-model>` to let a locally running Ollama model prioritize the checklist. The built-in adapter contacts only `127.0.0.1:11434`, rejects redirects and transmits only allowlisted algorithm and purpose labels plus predefined check identifiers. Source code, paths, owner data, keys and free-form evidence stay outside the model request. The model can reorder known checks. The assistant retains all required checks and constructs explanations, sources and code examples from local rules.
 
 Other adapters can implement the typed `AssistantProvider` interface. The CLI exposes only the offline rules and fixed local Ollama adapter. Review artifacts are local records with self-reported reviewer names. Organizational identity and signed approvals require integration with a trusted review system.
+
+
+## Local model acceptance check
+
+With Ollama listening on `127.0.0.1:11434`, install the selected model, build ProofByte and run the acceptance script:
+
+```sh
+ollama pull qwen2.5:0.5b
+npm run build
+node scripts/check-ollama-assistant.mjs qwen2.5:0.5b
+```
+
+The script uses a synthetic Node.js digest call in a temporary directory. It compares the real local-model draft against the offline draft, checks that all required steps, citations and the proposal are kept, records a review decision and verifies that the source bytes are unchanged. Output includes the runtime and model versions, model manifest digest, elapsed time and the two checklist orders.
+
+### Recorded result
+
+On 8 December 2026, Ollama 0.40.21 and `qwen2.5:0.5b` passed twice on Linux x86-64 in a CPU-only container limited to two CPUs. Model manifest SHA-256 was `a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67`. The local-model CLI step took 2.71 and 2.84 seconds. These are smoke-test timings for this fixture and environment.
+
+In both runs, the model moved interoperability ahead of digest-format compatibility. All seven checks remained pending. The proposal, references, evidence, compatibility requirements and rollback matched the offline draft. The synthetic source file was unchanged and the review record reported verification as `not-executed`.
