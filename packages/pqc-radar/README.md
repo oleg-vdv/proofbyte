@@ -37,9 +37,11 @@ Outputs:
 npx @proofbyte/pqc-radar scan-tls your-api.example.com github.com:443 [--json out.json]
 ```
 
-One handshake per named host (no data sent): negotiated protocol, cipher, key-exchange
-group, certificate key type — and whether the endpoint already negotiates **hybrid
-post-quantum key exchange**. Unknown groups are reported as *inconclusive*, not findings.
+The TLS probe validates trust and hostname by default and records one negotiated
+session per named endpoint. Use `--diagnostic` for untrusted endpoints and review
+validation status in JSON. See [infrastructure inventory](https://github.com/oleg-vdv/proofbyte/blob/main/docs/INFRASTRUCTURE.md) for SSH, PKI,
+dependency scanning and supported TLS evidence.
+
 
 ## CI gate example
 

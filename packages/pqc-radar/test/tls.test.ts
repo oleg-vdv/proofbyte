@@ -73,7 +73,11 @@ test('handshake with local RSA server reports RSA certificate', async (t) => {
   const port = (server.address() as { port: number }).port;
 
   try {
-    const result = await checkTlsEndpoint('127.0.0.1', port, 5000);
+    const strict = await checkTlsEndpoint('127.0.0.1', port, 5000);
+    assert.equal(strict.status, 'connection_failed');
+    const result = await checkTlsEndpoint('127.0.0.1', port, 5000, true);
+    assert.equal(result.validation?.trusted, false);
+    assert.equal(result.validation?.hostname, false);
     assert.equal(result.ok, true, `handshake failed: ${result.error}`);
     assert.equal(result.certificate?.keyType, 'RSA');
     assert.equal(result.certificate?.keyBits, 2048);

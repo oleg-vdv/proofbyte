@@ -52,11 +52,11 @@ Evidence JSON exposes confidence, source location, stable inventory groups and c
 npx @proofbyte/pqc-radar scan-tls your-api.example.com github.com:443
 ```
 
-One handshake per host (no data sent) reports the negotiated protocol, cipher,
-key-exchange group and certificate key — and whether the endpoint already speaks
-**hybrid post-quantum key exchange** (X25519+ML-KEM-768) or is still
-harvest-now-decrypt-later exposed. Unknown groups are reported as *inconclusive*,
-never as findings.
+The TLS probe validates trust and hostname by default and records one negotiated
+session per named endpoint. Use `--diagnostic` for untrusted endpoints and review
+validation status in JSON. See [infrastructure inventory](docs/INFRASTRUCTURE.md) for SSH, PKI,
+dependency scanning and supported TLS evidence.
+
 
 ### CI gate — one line via the GitHub Action
 

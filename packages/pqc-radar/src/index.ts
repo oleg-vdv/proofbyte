@@ -4,6 +4,9 @@ import { resolve } from 'node:path';
 import { buildCbom } from './cbom.ts';
 import { buildReport } from './report.ts';
 import { buildSarif } from './sarif.ts';
+import { scanSsh } from './ssh.ts';
+import { buildCertificateCbom, scanPki } from './pki.ts';
+import { scanDependencies } from './dependencies.ts';
 import { scan, type ScanMode } from './scanner.ts';
 import { buildEvidence } from './evidence.ts';
 import { checkTlsEndpoint, formatTlsResult, parseEndpoint } from './tls.ts';
@@ -12,7 +15,10 @@ const USAGE = `pqc-radar — cryptographic inventory & post-quantum migration re
 
 Usage:
   pqc-radar scan <path> [--mode fast|deep|hybrid] [--evidence <file>] [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
-  pqc-radar scan-tls <host[:port]> [more hosts...] [--json <file>] [--fail-on-findings]
+  pqc-radar scan-ssh <path> [--json <file>]
+  pqc-radar scan-pki <path> [--json <file>] [--cbom <file>]
+  pqc-radar scan-deps <path> [--json <file>]
+  pqc-radar scan-tls <host[:port]> [more hosts...] [--json <file>] [--diagnostic] [--fail-on-findings]
 
 scan options:
   --mode <mode>        Fast text, deep JS/TS, or hybrid discovery (default: fast)
@@ -23,6 +29,7 @@ scan options:
   --fail-on-findings   Exit with code 1 if quantum-vulnerable crypto is found (CI gate)
 
 scan-tls options:
+  --diagnostic        Observe TLS even when trust validation fails
   --json <file>        Write raw endpoint results as JSON to <file>
   --fail-on-findings   Exit with code 1 if any endpoint lacks hybrid PQC key
                        exchange or uses a legacy protocol (CI gate)
@@ -34,10 +41,14 @@ handshake per host to record the negotiated cryptography. It sends no data.
 async function runScanTls(rest: string[]): Promise<number> {
   const hosts: Array<{ host: string; port: number }> = [];
   let jsonPath: string | undefined;
+  let diagnostic = false;
   let failOnFindings = false;
 
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--json') jsonPath = rest[++i];
+    if (rest[i] === '--json') {
+      if (!rest[i + 1] || rest[i + 1].startsWith('--')) return 2;
+      jsonPath = rest[++i];
+    } else if (rest[i] === '--diagnostic') diagnostic = true;
     else if (rest[i] === '--fail-on-findings') failOnFindings = true;
     else if (rest[i].startsWith('--')) {
       process.stderr.write(`Unknown option: ${rest[i]}\n${USAGE}`);
@@ -49,7 +60,15 @@ async function runScanTls(rest: string[]): Promise<number> {
     return 2;
   }
 
-  const results = await Promise.all(hosts.map((h) => checkTlsEndpoint(h.host, h.port)));
+  if (hosts.length > 256) {
+    console.error('scan-tls accepts at most 256 endpoints per invocation');
+    return 2;
+  }
+  const results = [];
+  for (let i = 0; i < hosts.length; i += 8) {
+    results.push(...await Promise.all(hosts.slice(i, i + 8)
+      .map((h) => checkTlsEndpoint(h.host, h.port, 8000, diagnostic))));
+  }
   for (const r of results) console.log(formatTlsResult(r) + '\n');
 
   if (jsonPath) {
@@ -58,13 +77,36 @@ async function runScanTls(rest: string[]): Promise<number> {
   }
 
   const bad = results.filter(
-    (r) => !r.ok || !r.assessment?.hybridPqcKeyExchange || r.assessment.legacyProtocol,
+    (r) => !r.ok || !r.validation?.trusted || !r.validation.hostname ||
+      (r.status !== 'hybrid_observed' && r.status !== 'pqc_observed'),
   );
   return failOnFindings && bad.length > 0 ? 1 : 0;
 }
 
+function runInventory(command: 'scan-ssh' | 'scan-pki' | 'scan-deps', args: string[]): number {
+  if (!args[0] || args[0].startsWith('--')) return 2;
+  const root = resolve(args[0]);
+  let jsonPath: string | undefined;
+  let cbomPath: string | undefined;
+  for (let i = 1; i < args.length; i += 2) {
+    const value = args[i + 1];
+    if (!value || value.startsWith('--')) return 2;
+    if (args[i] === '--json') jsonPath = value;
+    else if (args[i] === '--cbom' && command === 'scan-pki') cbomPath = value;
+    else return 2;
+  }
+  const pki = command === 'scan-pki' ? scanPki(root) : undefined;
+  const result = pki ?? (command === 'scan-ssh' ? scanSsh(root) : scanDependencies(root));
+  const json = JSON.stringify(result, null, 2) + '\n';
+  if (cbomPath && pki) writeFileSync(cbomPath, JSON.stringify(buildCertificateCbom(pki), null, 2));
+  if (jsonPath) writeFileSync(jsonPath, json);
+  else if (!cbomPath) process.stdout.write(json);
+  return result.diagnostics.some((item) => item.file === '.') ? 2 : 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
+  if (command === 'scan-ssh' || command === 'scan-pki' || command === 'scan-deps') return runInventory(command, rest);
   if (command === 'scan-tls') return runScanTls(rest);
   if (command !== 'scan' || rest.length === 0 || rest[0].startsWith('--')) {
     process.stdout.write(USAGE);
