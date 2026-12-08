@@ -102,6 +102,10 @@ See [migration management](docs/MIGRATION_MANAGEMENT.md) for scenario weights, p
 
 The self-hosted dashboard archives ProofByte exports with per-tenant access, snapshot history and a curated threat catalog. See [dashboard setup](docs/ENTERPRISE_DASHBOARD.md).
 
+## Migration assistant
+
+Create evidence-linked drafts with `assist` and record a decision with `assist-review`. See the [assistant guide](docs/AI_MIGRATION_ASSISTANT.md) and [implementation status by milestone](docs/IMPLEMENTATION_STATUS.md).
+
 ## Development
 
 ```bash

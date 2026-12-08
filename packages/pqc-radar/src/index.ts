@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { buildCbom } from './cbom.ts';
 import { buildReport } from './report.ts';
 import { buildSarif } from './sarif.ts';
+import { runAssistant } from './assistant-cli.ts';
 import { runManagement } from './management-cli.ts';
 import { scanSsh } from './ssh.ts';
 import { buildCertificateCbom, scanPki } from './pki.ts';
@@ -15,6 +16,8 @@ import { checkTlsEndpoint, formatTlsResult, parseEndpoint } from './tls.ts';
 const USAGE = `pqc-radar — cryptographic inventory & post-quantum migration report
 
 Usage:
+  pqc-radar assist <evidence.json> --asset <asset-id> [--ollama-model <model>] [--output <file>]
+  pqc-radar assist-review <draft.json> --reviewer <name> --decision <approve|reject> --note <text> [--output <file>]
   pqc-radar plan <evidence.json> [--context <file>] [--horizon <years[,years]>] [--output <file>] [--report <file>] [--csv <file>]
   pqc-radar policy <evidence.json> --policy <file> [--baseline <evidence.json>] [--output <file>] [--sarif <file>]
   pqc-radar diff <baseline.json> <current.json> [--policy <file>] [--output <file>]
@@ -110,6 +113,7 @@ function runInventory(command: 'scan-ssh' | 'scan-pki' | 'scan-deps', args: stri
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
+  if (command === 'assist' || command === 'assist-review') return runAssistant(command, rest);
   if (command === 'plan' || command === 'policy' || command === 'diff') return runManagement(command, rest);
   if (command === 'scan-ssh' || command === 'scan-pki' || command === 'scan-deps') return runInventory(command, rest);
   if (command === 'scan-tls') return runScanTls(rest);
