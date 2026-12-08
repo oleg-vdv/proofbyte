@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { basename, extname, join, relative, sep as processPathSeparator } from 'node:path';
+import { javaDigests } from './java-digest.ts';
 import { tlsProtocols } from './config.ts';
 import { evidence, type Evidence } from './evidence.ts';
 import { CRYPTO_MATERIAL_EXTENSIONS, PATTERNS, SCAN_EXTENSIONS, type CryptoPattern } from './patterns.ts';
@@ -70,7 +71,7 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
       return;
     }
     const semantic = mode !== 'fast' && JS_TS.has(ext);
-    if ((!SCAN_EXTENSIONS.has(ext) && !config) || (mode === 'deep' && !semantic && !config)) {
+    if ((!SCAN_EXTENSIONS.has(ext) && !config) || (mode === 'deep' && !semantic && ext !== '.java' && !config)) {
       coverage.unsupportedFiles++;
       return;
     }
@@ -98,6 +99,23 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
         diagnostics.push({ file, reason: 'JavaScript/TypeScript parser could not analyze this file' });
       }
       return;
+    }
+    const javaLocations = new Set<string>();
+    if (ext === '.java' && mode !== 'fast') {
+      try {
+        const result = javaDigests(file, text);
+        if (result.malformed) diagnostics.push({ file, reason: 'Java syntax errors' });
+        else {
+          coverage.semanticFiles++;
+          for (const finding of result.findings) {
+            findings.push(finding);
+            javaLocations.add(finding.line + '/' + finding.pattern.id);
+          }
+        }
+      } catch {
+        diagnostics.push({ file, reason: 'Java parser could not analyze this file' });
+      }
+      if (mode === 'deep') return;
     }
     if (config) coverage.configurationFiles++;
     if (mode !== 'deep') coverage.patternFiles++;
@@ -130,7 +148,7 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
       }
       const line = config ? lines[i].split('#', 1)[0] : lines[i];
       for (const pattern of PATTERNS) {
-        if (pattern !== protocolRule && pattern.regex.test(line)) add(pattern, i + 1);
+        if (pattern !== protocolRule && pattern.regex.test(line) && !javaLocations.has((i + 1) + '/' + pattern.id)) add(pattern, i + 1);
       }
     }
     if (longLine) diagnostics.push({ file, reason: 'Pattern engine skipped lines exceeding 64 KiB' });
