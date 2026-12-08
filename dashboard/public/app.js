@@ -14,7 +14,7 @@ const columns = {
   plan: ['algorithm', 'purpose', 'owner', 'due', 'status', 'alternative'],
   policy: ['algorithm', 'rule', 'status', 'reason'],
   audit: ['occurredAt', 'actor', 'action', 'project', 'detail'],
-  threats: ['title', 'publisher', 'classification', 'publishedOn', 'algorithms', 'applicability', 'guidance', 'source'],
+  threats: ['title', 'publisher', 'classification', 'publishedOn', 'verifiedOn', 'algorithms', 'description', 'applicability', 'guidance', 'source'],
 };
 let token;
 let user;

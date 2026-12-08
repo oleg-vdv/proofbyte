@@ -51,3 +51,5 @@ The curated, versioned catalog in `dashboard/threats.json` uses primary sources.
 ## Verification
 
 Run `node --test dashboard/test/dashboard.test.mjs` for the API integration check. It covers login, RBAC, two-tenant isolation, snapshot history, persistent data and audit records.
+
+The 2026.12.08 snapshot adds the joint CISA, NSA and NIST readiness guidance, ENISA’s protocol integration study, OpenSSL 3.5.0 release evidence and a published RSA resource estimate. The table shows each source’s review date. Vendor guidance describes the named release. Research entries document assumptions and support scenario analysis. The catalog does not change scan evidence or risk scores.
