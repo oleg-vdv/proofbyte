@@ -1,0 +1,10 @@
+{
+  "Buffer.java": {"MD5":1697,"SHA-1":1702},
+  "ByteString.java": {"MD5":136,"SHA-1":141},
+  "HashingSink.java": {"MD5":50,"SHA-1":55},
+  "HashingSource.java": {"MD5":47,"SHA-1":52},
+  "Base64.java": {},
+  "Utf8.java": {},
+  "Timeout.java": {},
+  "Pipe.java": {}
+}
