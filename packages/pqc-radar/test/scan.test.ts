@@ -138,7 +138,7 @@ test('hybrid self-scan resolves project crypto and excludes registry labels and 
   const result = scan(dirname(fileURLToPath(import.meta.url)) + '/..', 'hybrid');
   const nonFixtureHits = result.findings.filter((f) => !f.file.includes('fixtures'));
   assert.deepEqual(nonFixtureHits.map((f) => [f.file, f.pattern.algorithm, f.evidence?.confidence]),
-    [['src/assistant.ts', 'SHA-2', 'HIGH'], ['src/evidence.ts', 'SHA-2', 'HIGH'], ['src/ssh.ts', 'SHA-2', 'HIGH']]);
+    [['src/assistant.ts', 'SHA-2', 'HIGH'], ['src/evidence.ts', 'SHA-2', 'HIGH'], ['src/ssh.ts', 'SHA-2', 'HIGH'], ['src/unified-inventory.ts', 'SHA-2', 'HIGH']]);
 });
 
 test('legacy TLS rule distinguishes obsolete and modern protocol versions', () => {

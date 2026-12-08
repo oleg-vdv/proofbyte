@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { X509Certificate } from 'node:crypto';
 import { scanDependencies } from '../dist/dependencies.js';
 import { buildCertificateCbom, scanPki } from '../dist/pki.js';
-import { scanSsh } from '../dist/ssh.js';
+import { scanEffectiveSsh, scanSsh } from '../dist/ssh.js';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'proofbyte-infra-'));
@@ -47,6 +47,30 @@ test('SSH records public metadata, configured roles and scoped includes', (t) =>
   assert.equal(result.diagnostics.length, 1);
   assert.ok(!JSON.stringify(result).includes('example.invalid'));
   assert.ok(!JSON.stringify(result).includes(blob));
+});
+
+test('effective SSH snapshots preserve ordered algorithm choices and discard host and user data', t => {
+  const { root, put } = fixture(t);
+  const algorithms = ['kexalgorithms mlkem768x25519-sha256,curve25519-sha256',
+    'hostkeyalgorithms ssh-ed25519', 'ciphers aes128-ctr', 'macs hmac-sha2-256'];
+  for (const mode of ['client', 'server'] as const) {
+    const context = mode === 'client' ? ['host private.invalid', 'user hidden'] : ['listenaddress 0.0.0.0:22'];
+    const lines = [...context, 'port 22', ...algorithms];
+    put(mode, lines.join('\n'));
+    const snapshot = scanEffectiveSsh(join(root, mode), mode);
+    assert.deepEqual(snapshot.diagnostics, []);
+    assert.equal(snapshot.records.length, 5);
+    assert.deepEqual(snapshot.records.slice(0, 2).map(r => [r.algorithm, r.hybrid, r.effectiveConfig]), [
+      ['mlkem768x25519-sha256', true, mode], ['curve25519-sha256', false, mode],
+    ]);
+    assert.doesNotMatch(JSON.stringify(snapshot), /hidden|private\.invalid|0\.0\.0\.0/);
+    for (const extra of ['Match all', 'Include a.conf', 'macs +hmac-sha2-256']) {
+      put(mode, [...lines, extra].join('\n'));
+      const invalid = scanEffectiveSsh(join(root, mode), mode);
+      assert.equal(invalid.records.length, 0);
+      assert.equal(invalid.diagnostics.length, 1);
+    }
+  }
 });
 
 test('dependency formats preserve version, provenance and unknown capability', (t) => {
@@ -88,10 +112,17 @@ test('PKI reads PEM and DER, separates signature from key and exports one CBOM c
     return;
   }
   put('cert.crt', new X509Certificate(readFileSync(pem)).raw);
+  for (const [form, name] of [['PEM', 'bundle.pem'], ['DER', 'bundle.p7b']]) {
+    const bundle = spawnSync('openssl', ['crl2pkcs7', '-nocrl', '-certfile', pem, '-outform', form]);
+    assert.equal(bundle.status, 0);
+    put(name, bundle.stdout);
+  }
+  put('broken.p7c', Buffer.from([0x30, 0x01]));
   put('invalid.cer', 'not a certificate');
   const result = scanPki(root);
-  assert.equal(result.records.length, 2);
-  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.records.length, 4);
+  assert.equal(result.diagnostics.length, 2);
+  assert.equal(new Set(result.records.map(item => item.fingerprint256)).size, 1);
   const [record] = result.records;
   assert.equal(record.publicKeyBits, 2048);
   assert.equal(record.publicKeyAlgorithm, 'rsa');
@@ -113,4 +144,66 @@ test('inventory CLI writes JSON and skips symlink inputs where supported', (t) =
   const result = JSON.parse(readFileSync(json, 'utf8'));
   assert.equal(result.records.length, 1);
   if (process.platform !== 'win32') assert.equal(result.diagnostics[0].reason, 'Symbolic link skipped');
+});
+
+test('CycloneDX capability evidence requires the reviewed coordinate and matching metadata', (t) => {
+  const { root, put } = fixture(t);
+  const name = 'github.com/cloudflare/circl';
+  const version = 'v1.6.1';
+  const purl = 'pkg:golang/github.com/cloudflare/circl@v1.6.1';
+  put('catalog.cdx.json', JSON.stringify({ bomFormat: 'CycloneDX', components: [
+    { name, version, purl },
+    { name, version: 'v1.6.2', purl },
+    { name: 'mirror', version, purl },
+    { name, version, purl: 'pkg:npm/circl@1.6.1' },
+    { group: 'openssl', name: 'openssl', version: 'openssl-3.5.0', purl: 'pkg:github/openssl/openssl@openssl-3.5.0' },
+  ] }));
+  const result = scanDependencies(root);
+  assert.deepEqual(result.diagnostics, []);
+  const known = result.records.filter(item => item.pqcSupport === 'documented_upstream');
+  assert.deepEqual(known.map(item => item.pqcEvidence?.algorithms), [
+    ['ML-KEM', 'ML-DSA'], ['ML-KEM', 'ML-DSA', 'SLH-DSA'],
+  ]);
+  assert.equal(result.records.filter(item => item.pqcSupport === 'UNKNOWN').length, 3);
+});
+
+test('offline path verification uses only the explicitly selected CA', t => {
+  const { root, put } = fixture(t);
+  if (spawnSync('openssl', ['version']).status !== 0) return t.skip('OpenSSL unavailable');
+  function openssl(args: string[]) {
+    const run = spawnSync('openssl', args, {cwd: root, encoding: 'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+  }
+  for (const ca of ['root', 'other']) {
+    openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+      '-subj', '/CN=' + ca, '-keyout', ca + '.key', '-out', ca + '.crt',
+      '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign']);
+  }
+  for (const [name, ca] of [['intermediate', 'root'], ['leaf', 'intermediate']]) {
+    const isCA = name === 'intermediate';
+    put(name + '.ext', [
+      'basicConstraints=critical,CA:' + (isCA ? 'TRUE,pathlen:0' : 'FALSE'),
+      'keyUsage=critical,' + (isCA ? 'keyCertSign,cRLSign' : 'digitalSignature'),
+      'authorityKeyIdentifier=keyid', 'subjectKeyIdentifier=hash',
+    ].join('\n'));
+    openssl(['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=' + name,
+      '-keyout', name + '.key', '-out', name + '.csr']);
+    openssl(['x509', '-req', '-days', '1', '-in', name + '.csr', '-CA', ca + '.crt',
+      '-CAkey', ca + '.key', '-CAcreateserial', '-extfile', name + '.ext', '-out', name + '.crt']);
+  }
+  const anchor = new X509Certificate(readFileSync(join(root, 'root.crt'))).fingerprint256;
+  const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const verify = () => spawnSync(process.execPath, [cli, 'scan-pki', root, '--trust-anchor-sha256',
+    anchor.toLowerCase().replaceAll(':', '')], {encoding: 'utf8'});
+  const run = verify();
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const data = JSON.parse(run.stdout);
+  const status = (file: string) => data.records.find((r: {file: string}) => r.file === file).trust.status;
+  assert.equal(status('leaf.crt'), 'valid');
+  assert.equal(status('other.crt'), 'invalid');
+  rmSync(join(root, 'intermediate.crt'));
+  assert.equal(JSON.parse(verify().stdout).records.find((r: {file: string}) => r.file === 'leaf.crt').trust.status, 'invalid');
+  rmSync(join(root, 'root.crt'));
+  assert.equal(verify().status, 2);
+  assert.ok(scanPki(root).records.every(r => r.trust === undefined));
 });

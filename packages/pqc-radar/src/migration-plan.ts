@@ -24,7 +24,12 @@ export function migrationPlan(assets: Asset[], settings: ReturnType<typeof riskS
     const asset = representative(occurrences);
     if (!isConfirmed(asset)) {
       if (['Candidate', 'Unknown'].includes(asset.status)) {
-        review.push({ assetId, algorithm: asset.algorithm, occurrences: occurrences.length, reason: 'Verify source or runtime evidence' });
+        review.push({
+          assetId, algorithm: asset.algorithm, occurrences: occurrences.length, source: asset.source,
+          location: { file: asset.file, line: asset.line, kind: asset.locationKind ?? 'file' },
+          library: asset.library, context: asset.context,
+          reason: asset.source === 'dependency' ? 'Verify actual cryptographic use and version-specific support' : 'Verify source or runtime evidence',
+        });
       }
       continue;
     }
@@ -32,10 +37,10 @@ export function migrationPlan(assets: Asset[], settings: ReturnType<typeof riskS
     cards.push({
       assetId, algorithm: asset.algorithm, purpose: asset.purpose, keySize: asset.keySize,
       confidence: asset.confidence, status: 'proposed', owner: business?.owner ?? 'UNKNOWN', due: business?.due ?? 'UNKNOWN',
-      locations: occurrences.map(({ file, line }) => ({ file, line })),
+      locations: occurrences.map(({ file, line, locationKind, source }) => ({ file, line, kind: locationKind ?? 'file', source })),
       risk: horizons.map((years) => assessRisk(asset, settings, years)),
       alternative: alternative(asset), dependencies: asset.library === 'UNKNOWN' ? [] : [asset.library],
-      protocol: 'UNKNOWN',
+      protocol: ['SSH', 'TLS', 'X.509'].includes(asset.mode) ? asset.mode : 'UNKNOWN',
       compatibility: ['Inventory clients and peers', 'Verify formats, sizes and vendor support'],
       updates: ['Pilot a supported profile and plan library or configuration changes'],
       tests: ['Interoperability', 'Performance', 'Key lifecycle', 'Downgrade and rollback exercises'],
@@ -64,6 +69,14 @@ export function planMarkdown(plan: Plan) {
       `- Scenarios: ${card.risk.map((risk) => `${risk.horizonYears}y ${risk.priority} (${risk.score}, ${risk.classification})`).join(', ')}`,
       `- Compatibility: ${card.compatibility.join('. ')}`, `- Tests: ${card.tests.join(', ')}`,
       `- Rollback: ${card.rollback}`, `- Completion: ${card.completionCriteria.join('. ')}`);
+  }
+  if (plan.review.length) {
+    lines.push('', '## Pending evidence review', '');
+    for (const item of plan.review) {
+      const label = item.library === 'UNKNOWN' ? item.algorithm : item.library;
+      const location = item.location.file + (item.location.line === null ? '' : ':' + item.location.line);
+      lines.push(`- ${code(label)} at ${code(location)} (${code(item.source)}). ${item.reason}.`);
+    }
   }
   return lines.join('\n') + '\n';
 }

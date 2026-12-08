@@ -6,6 +6,7 @@ function summarize(occurrences: Asset[]) {
   return {
     assetId: asset.assetId, algorithm: asset.algorithm, purpose: asset.purpose, library: asset.library,
     mode: asset.mode, keySize: asset.keySize, confidence: asset.confidence, status: asset.status,
+    infrastructureContext: asset.assetId.startsWith('infra/') ? asset.context : undefined,
     occurrences: occurrences.length, files: [...new Set(occurrences.map((item) => item.file))].sort(),
   };
 }

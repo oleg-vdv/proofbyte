@@ -1,0 +1,41 @@
+{
+  "proofbyte": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 8,
+    "tn": 8,
+    "precision": null,
+    "recall": 0,
+    "f1": 0,
+    "missed": [
+      "Buffer.java:MD5:1697",
+      "Buffer.java:SHA-1:1702",
+      "ByteString.java:MD5:136",
+      "ByteString.java:SHA-1:141",
+      "HashingSink.java:MD5:50",
+      "HashingSink.java:SHA-1:55",
+      "HashingSource.java:MD5:47",
+      "HashingSource.java:SHA-1:52"
+    ],
+    "extra": []
+  },
+  "cbomkit": {
+    "tp": 4,
+    "fp": 2,
+    "fn": 4,
+    "tn": 8,
+    "precision": 0.6666666666666666,
+    "recall": 0.5,
+    "f1": 0.5714285714285714,
+    "missed": [
+      "HashingSink.java:MD5:50",
+      "HashingSink.java:SHA-1:55",
+      "HashingSource.java:MD5:47",
+      "HashingSource.java:SHA-1:52"
+    ],
+    "extra": [
+      "Buffer.java:SHA-1:1732",
+      "ByteString.java:SHA-1:164"
+    ]
+  }
+}

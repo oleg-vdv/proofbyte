@@ -34,15 +34,15 @@ The verifier is deliberately a separate implementation from the writer: proof
 that only its own author can check is not proof. The package's test suite
 verifies a journal produced by a Python writer.
 
-`pqc-radar` inventories cryptography with text rules, supported JS/TS analysis and narrow TLS configuration checks. Build the development branch with `npm ci && npm run build`, then run:
+`pqc-radar` inventories cryptography with text rules, supported JS/TS and Java analysis and narrow TLS configuration checks. Build the development branch with `npm ci && npm run build`, then run:
 
 ```bash
 node packages/pqc-radar/dist/index.js scan ./my-repo --mode hybrid --evidence evidence.json --cbom cbom.json --report report.md --sarif findings.sarif
 ```
 
 - `fast` (default) reports text candidates across the supported languages.
-- `deep` resolves supported Node crypto APIs in JS/TS and checks explicit TLS configuration.
-- `hybrid` applies semantic analysis for JS/TS and pattern rules elsewhere.
+- `deep` resolves supported Node crypto APIs in JS/TS, checks Java digest selections and reads explicit TLS configuration.
+- `hybrid` applies semantic analysis for JS/TS and combines Java digest checks with the existing pattern rules. Other supported source languages use patterns.
 
 Evidence JSON exposes confidence, source location, stable inventory groups and coverage diagnostics. Existing CBOM, SARIF and Markdown flags remain available. See the [CLI coverage](docs/LIMITATIONS.md), [architecture](docs/ARCHITECTURE.md), and [benchmark results](docs/BENCHMARK_RESULTS.md).
 
@@ -95,7 +95,7 @@ See the [roadmap](docs/ROADMAP.md), [baseline audit](docs/AUDIT.md), and [benchm
 
 ## Migration management
 
-Use `plan`, `policy` and `diff` with repository evidence exported by `scan --evidence`.
+Use `inventory` to combine repository evidence with SSH, PKI, TLS and dependency reports. Use `plan`, `policy` and `diff` with the combined inventory or with repository evidence alone.
 See [migration management](docs/MIGRATION_MANAGEMENT.md) for scenario weights, policy gates and export formats.
 
 ## Dashboard

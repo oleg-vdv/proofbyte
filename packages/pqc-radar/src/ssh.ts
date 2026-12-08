@@ -1,3 +1,4 @@
+import { lstatSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, isAbsolute, matchesGlob, posix } from 'node:path';
 import { inventory } from './inventory.ts';
@@ -16,6 +17,7 @@ interface SshRecord {
   algorithm: string;
   source: 'configuration' | 'ssh_public_key';
   operation?: string;
+  effectiveConfig?: 'client' | 'server';
   hybrid?: boolean;
   fingerprint?: string;
   bits?: number | 'UNKNOWN';
@@ -59,6 +61,47 @@ function readKey(type: string, encoded: string) {
   } catch {
     return;
   }
+}
+
+/** Import an operator-generated ssh -G or sshd -T dump without evaluating config. */
+export function scanEffectiveSsh(path: string, mode: 'client' | 'server') {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return {
+    records: [], inspectedFiles: 0, diagnostics: [{ file: '.', reason: 'Expected one regular effective configuration file' }],
+  };
+  return inventory<SshRecord>(path, () => false, (data, file, { records, diagnostics }) => {
+    const fail = () => diagnostics.push({ file: '.', reason: 'Incomplete or unsupported OpenSSH effective configuration snapshot' });
+    const lines = data.toString('utf8').split(/\r?\n/);
+    const set = new Set<string>();
+    const parsed: SshRecord[] = [];
+    let host = false, port = false, user = false, listen = false;
+    for (const [index, line] of lines.entries()) {
+      if (!line.trim()) continue;
+      if (line.length > 65536) { fail(); return; }
+      const match = /^([a-z][a-z0-9]*)[ \t]+(.+)$/i.exec(line);
+      if (!match) { fail(); return; }
+      const directive = match[1].toLowerCase();
+      const value = match[2].trim();
+      if (directive === 'match' || directive === 'include') { fail(); return; }
+      if (directive === 'host') host = true;
+      if (directive === 'port') port = true;
+      if (directive === 'user') user = true;
+      if (directive === 'listenaddress') listen = true;
+      const role = directives.get(directive);
+      if (!role) continue;
+      const algorithms = value.split(',');
+      if (set.has(directive) || algorithms.length > 256 || algorithms.some(a => !/^[a-z0-9][a-z0-9@._+-]{0,127}$/i.test(a))) { fail(); return; }
+      set.add(directive);
+      for (const algorithm of algorithms) parsed.push({ file, line: index + 1, role, algorithm,
+        source: 'configuration', effectiveConfig: mode, operation: 'replace',
+        ...(role === 'key-exchange' ? { hybrid: hybrid.has(algorithm) } : {}) });
+    }
+    if (!port || (mode === 'client' ? !host || !user || listen : !listen || host) ||
+        !['ciphers', 'macs', 'kexalgorithms', 'hostkeyalgorithms'].every(key => set.has(key))) {
+      fail();
+      return;
+    }
+    for (const record of parsed) records.push(record);
+  });
 }
 
 export function scanSsh(root: string) {
