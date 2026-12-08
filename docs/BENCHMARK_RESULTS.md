@@ -22,3 +22,7 @@ Eight unmodified Java files from Square Okio 1.17.5, commit `147e8e3db2d3cc0fdba
 | CBOMkit | 4 | 2 | 4 | 8 | 66.7% | 50% | 57.1% | 4.765 s |
 
 ProofByte missed both helper and constructor wrappers. CBOMkit found both helper forms and missed the constructor forms. Two additional SHA-1 locations pointed to HMAC calls. The score counts these according to the unkeyed-digest labeling convention. See the [scoring method](BENCHMARK_METHODOLOGY.md#independent-java-source-slice) and [per-location results](../benchmarks/okio/results.json).
+
+### Follow-up after adding Java digest wrapper analysis
+
+Repeating the same source-only comparison with the frozen labels gave ProofByte 8 TP, 0 FP, 0 FN and 8 TN (0.581 s). CBOMkit again recorded 4 TP, 2 FP, 4 FN and 8 TN (5.596 s). ProofByte reported all eight as MEDIUM-confidence candidates. The implementation was informed by the baseline misses, so this follow-up measures regression coverage on a known corpus. It does not estimate general Java accuracy. [Per-location follow-up](../benchmarks/okio/java-wrapper-results.json)

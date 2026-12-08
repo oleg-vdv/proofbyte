@@ -75,3 +75,32 @@ test('reports incomplete scans and keeps source secrets out of findings', (t) =>
   assert.equal(spawnSync(process.execPath, [cli, 'scan', join(root, 'absent')]).status, 2);
   assert.equal(spawnSync(process.execPath, [cli, 'scan', root, '--evidence']).status, 2);
 });
+
+test('Java digest wrappers report literal-selection locations and conservative evidence', (t) => {
+  const { root, write } = project(t);
+  write('Digest.java', [
+    'import java.security.MessageDigest;',
+    'class Digest {',
+    '  private Digest(int n, String alg) { MessageDigest.getInstance(alg); }',
+    '  private void use(String alg) { MessageDigest.getInstance(alg); }',
+    '  private void changed(String a) { a = "SHA-256"; MessageDigest.getInstance(a); }',
+    '  private void ambiguous(String alg) { MessageDigest.getInstance(alg); }',
+    '  private void ambiguous(Object other) {}',
+    '  private void keyed(String alg) { javax.crypto.Mac.getInstance(alg); }',
+    '  void run() {',
+    '    new Digest(1, "MD5");',
+    '    use(',
+    '      "SHA-1");',
+    '    MessageDigest.getInstance("MD5");',
+    '    changed("MD5"); ambiguous("MD5"); keyed("SHA-1"); other.use("MD5");',
+    '    // use("MD5");',
+    '  }',
+    '}',
+  ].join('\n'));
+  write('Shadow.java', 'class MessageDigest { static void getInstance(String a) {} } class Shadow { void f(){ MessageDigest.getInstance("MD5"); } }');
+  const deep = buildEvidence(scan(root, 'deep'));
+  assert.equal(deep.occurrences.length, 3);
+  assert.deepEqual(deep.occurrences.map(r => r.line).sort((a,b) => a-b), [10, 12, 13]);
+  assert.ok(deep.occurrences.every(r => r.confidence === 'MEDIUM' && r.status === 'Candidate'));
+  assert.equal(buildEvidence(scan(root, 'hybrid')).occurrences.filter(r => r.file === 'Digest.java' && r.line === 13).length, 1);
+});
