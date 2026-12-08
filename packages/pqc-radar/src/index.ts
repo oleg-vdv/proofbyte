@@ -25,7 +25,7 @@ Usage:
   pqc-radar diff <baseline.json> <current.json> [--policy <file>] [--output <file>]
   pqc-radar scan <path> [--mode fast|deep|hybrid] [--evidence <file>] [--cbom <file>] [--report <file>] [--sarif <file>] [--fail-on-findings]
   pqc-radar scan-ssh <path> [--json <file>]
-  pqc-radar scan-pki <path> [--json <file>] [--cbom <file>]
+  pqc-radar scan-pki <path> [--trust-anchor-sha256 <fingerprint>] [--json <file>] [--cbom <file>]
   pqc-radar scan-deps <path> [--json <file>]
   pqc-radar scan-tls <host[:port]> [more hosts...] [--json <file>] [--diagnostic] [--fail-on-findings]
 
@@ -96,15 +96,19 @@ function runInventory(command: 'scan-ssh' | 'scan-pki' | 'scan-deps', args: stri
   if (!args[0] || args[0].startsWith('--')) return 2;
   const root = resolve(args[0]);
   let jsonPath: string | undefined;
+  let anchor: string | undefined;
   let cbomPath: string | undefined;
   for (let i = 1; i < args.length; i += 2) {
     const value = args[i + 1];
     if (!value || value.startsWith('--')) return 2;
     if (args[i] === '--json') jsonPath = value;
     else if (args[i] === '--cbom' && command === 'scan-pki') cbomPath = value;
-    else return 2;
+    else if (args[i] === '--trust-anchor-sha256' && command === 'scan-pki' && !anchor &&
+        /^(?:[0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})$/i.test(value)) {
+      anchor = value.replaceAll(':', '').toUpperCase().match(/../g)!.join(':');
+    } else return 2;
   }
-  const pki = command === 'scan-pki' ? scanPki(root) : undefined;
+  const pki = command === 'scan-pki' ? scanPki(root, anchor) : undefined;
   const result = pki ?? (command === 'scan-ssh' ? scanSsh(root) : scanDependencies(root));
   const json = JSON.stringify(result, null, 2) + '\n';
   if (cbomPath && pki) writeFileSync(cbomPath, JSON.stringify(buildCertificateCbom(pki), null, 2));
