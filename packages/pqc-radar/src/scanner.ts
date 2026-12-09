@@ -63,7 +63,7 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
   let scannedFiles = 0;
   let entriesLeft = MAX_ENTRIES;
 
-  const facades = new Map<string, Map<string, string>>();
+  const facades = new Map<string, NonNullable<ReturnType<typeof localModuleInfo>['bindings']>>();
   const pending: { file: string; text: string }[] = [];
   let bufferedBytes = 0;
 
@@ -109,11 +109,11 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
     if (semantic) {
       try {
         const info = localModuleInfo(file, text);
-        if (info.needsLocal && bufferedBytes + Buffer.byteLength(text) <= 16_000_000) {
+        if (info.needsLocal && !info.bindings?.size && bufferedBytes + Buffer.byteLength(text) <= 16_000_000) {
           pending.push({ file, text });
           bufferedBytes += Buffer.byteLength(text);
         } else {
-          if (info.needsLocal) diagnostics.push({ file, reason: 'Cross-file analysis input budget exceeded' });
+          if (info.needsLocal && !info.bindings?.size) diagnostics.push({ file, reason: 'Cross-file analysis input budget exceeded' });
           if (analyze(file, text) && info.bindings?.size) facades.set(file, info.bindings);
         }
       } catch {
@@ -206,13 +206,25 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
   if (rootStat?.isDirectory()) walk(root, 0);
   else if (rootStat?.isFile()) inspect(root, basename(root), basename(root));
   else if (rootStat) diagnostics.push({ file: '.', reason: 'Target must be a regular file or directory' });
-  for (const { file, text } of pending) {
-    analyze(file, text, (module, name) => {
+  function resolveExport(file: string, module: string, name: string) {
+    const visited = new Set<string>();
+    for (let depth = 0; depth < 32; depth++) {
       if (!/^(?:\.\/|(?:\.\.\/)+)[^/]+/.test(module) || /[\\%?#]/.test(module) ||
           /\/\.{1,2}(?:\/|$)/.test(module.replace(/^(?:\.\.\/)+/, '')) ||
           /\.d\.[cm]?ts$/i.test(module)) return;
-      return facades.get(posix.join(posix.dirname(file), module))?.get(name);
-    });
+      file = posix.join(posix.dirname(file), module);
+      const key = JSON.stringify([file, name]);
+      if (visited.has(key)) return;
+      visited.add(key);
+      const binding = facades.get(file)?.get(name);
+      if (!binding) return;
+      if (binding.module === 'crypto' || binding.module === 'node:crypto') return binding.name;
+      module = binding.module;
+      name = binding.name;
+    }
+  }
+  for (const { file, text } of pending) {
+    analyze(file, text, (module, name) => resolveExport(file, module, name));
   }
   if (entriesLeft < 0) diagnostics.push({ file: '.', reason: 'Directory entry limit reached' });
   return { root, scannedFiles, findings, materials, mode, coverage, diagnostics };

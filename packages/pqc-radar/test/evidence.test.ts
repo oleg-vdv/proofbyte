@@ -146,3 +146,14 @@ test('resolves explicit relative imports from a value-only crypto re-export faca
     assert.deepEqual(found.map(r => [r.file, r.line, r.algorithm]), [['a.mjs', 3, 'SHA-2']]);
   }
 });
+
+test('traces aliases across re-export chains and terminates on cyclic bindings', t => {
+  const { root, write } = project(t);
+  write('first.mjs', "export { a as digest, loop } from './second.mjs';");
+  write('second.mjs', "export { createHash as a } from 'node:crypto'; export { loop } from './first.mjs';");
+  write('app.mjs', "import { digest, loop } from './first.mjs'; digest('sha256'); loop('md5');");
+  for (const mode of ['deep', 'hybrid'] as const) {
+    const result = buildEvidence(scan(root, mode));
+    assert.deepEqual(result.occurrences.map(row => [row.file, row.algorithm]), [['app.mjs', 'SHA-2']]);
+  }
+});

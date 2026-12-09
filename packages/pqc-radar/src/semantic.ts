@@ -42,18 +42,18 @@ const byAlgorithm = new Map(semanticRules.map((rule) => [rule.algorithm, rule]))
 export function localModuleInfo(file: string, text: string) {
   const imports = ts.preProcessFile(text).importedFiles;
   const needsLocal = imports.some(item => /^\.{1,2}\//.test(item.fileName));
-  const bindings = new Map<string, string>();
-  if (imports.some(item => sources.has(item.fileName)) && text.includes('export')) {
+  const bindings = new Map<string, { module: string; name: string }>();
+  if (imports.length && text.includes('export')) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     // Index value-only facades. Mixed declarations may shadow or conflict with an export.
     for (const stmt of source.statements) {
       if (!ts.isExportDeclaration(stmt) || stmt.isTypeOnly || !stmt.moduleSpecifier ||
-          !ts.isStringLiteral(stmt.moduleSpecifier) || !sources.has(stmt.moduleSpecifier.text) ||
+          !ts.isStringLiteral(stmt.moduleSpecifier) ||
           !stmt.exportClause || !ts.isNamedExports(stmt.exportClause)) return { needsLocal };
       for (const spec of stmt.exportClause.elements) {
         if (spec.isTypeOnly) continue;
         if (bindings.has(spec.name.text)) return { needsLocal };
-        bindings.set(spec.name.text, (spec.propertyName ?? spec.name).text);
+        bindings.set(spec.name.text, { module: stmt.moduleSpecifier.text, name: (spec.propertyName ?? spec.name).text });
       }
     }
   }
