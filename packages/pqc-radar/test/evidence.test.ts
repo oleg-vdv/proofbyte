@@ -177,3 +177,18 @@ test('mixed modules preserve only unambiguous crypto re-exports', t => {
       [['consumer.mjs', 'SHA-2']]);
   }
 });
+
+test('star exports preserve local overrides, named aliases and ambiguous sources', t => {
+  const { root, write } = project(t);
+  write('base.mjs', "export * from 'node:crypto'; export function createHash(x) {return x;}");
+  write('chain.mjs', "export * from './base.mjs'; export {createHash as digest} from 'crypto';");
+  write('ambiguous.mjs', "export * from './base.mjs'; export * from 'crypto';");
+  write('consumer.mjs', [
+    "import { digest, createHash, generateKeyPairSync as pair } from './chain.mjs';",
+    "import { createHash as unknown } from './ambiguous.mjs';",
+    "digest('sha256'); createHash('md5'); unknown('sha1'); pair('rsa');",
+  ].join('\n'));
+  for (const mode of ['deep', 'hybrid'] as const) {
+    assert.deepEqual(buildEvidence(scan(root, mode)).occurrences.map(row => row.algorithm), ['SHA-2', 'RSA']);
+  }
+});

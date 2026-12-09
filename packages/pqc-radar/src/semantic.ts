@@ -39,10 +39,12 @@ export const semanticRules: CryptoPattern[] = [...new Set([
 });
 const byAlgorithm = new Map(semanticRules.map((rule) => [rule.algorithm, rule]));
 
+export const starExport = Symbol('star export');
+
 export function localModuleInfo(file: string, text: string) {
   const imports = ts.preProcessFile(text).importedFiles;
   const needsLocal = imports.some(item => /^\.{1,2}\//.test(item.fileName));
-  const bindings = new Map<string, { module: string; name: string }>();
+  const bindings = new Map<string | typeof starExport, { module: string; name: string } | null>();
   if (imports.length && text.includes('export')) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const localExports = new Set<string>();
@@ -59,15 +61,21 @@ export function localModuleInfo(file: string, text: string) {
         continue;
       }
       if (!ts.isExportDeclaration(stmt) || stmt.isTypeOnly || !stmt.moduleSpecifier ||
-          !ts.isStringLiteral(stmt.moduleSpecifier) ||
-          !stmt.exportClause || !ts.isNamedExports(stmt.exportClause)) return { needsLocal };
+          !ts.isStringLiteral(stmt.moduleSpecifier)) return { needsLocal };
+      if (!stmt.exportClause) {
+        const previous = bindings.get(starExport);
+        if (previous === undefined) bindings.set(starExport, { module: stmt.moduleSpecifier.text, name: '' });
+        else if (previous?.module !== stmt.moduleSpecifier.text) bindings.set(starExport, null);
+        continue;
+      }
+      if (!ts.isNamedExports(stmt.exportClause)) return { needsLocal };
       for (const spec of stmt.exportClause.elements) {
         if (spec.isTypeOnly) continue;
         if (bindings.has(spec.name.text)) return { needsLocal };
         bindings.set(spec.name.text, { module: stmt.moduleSpecifier.text, name: (spec.propertyName ?? spec.name).text });
       }
     }
-    for (const name of localExports) bindings.delete(name);
+    for (const name of localExports) bindings.set(name, null);
   }
   return { needsLocal, bindings };
 }

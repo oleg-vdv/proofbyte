@@ -4,7 +4,7 @@ import { javaDigests } from './java-digest.ts';
 import { tlsProtocols } from './config.ts';
 import { evidence, type Evidence } from './evidence.ts';
 import { CRYPTO_MATERIAL_EXTENSIONS, PATTERNS, SCAN_EXTENSIONS, type CryptoPattern } from './patterns.ts';
-import { JS_TS, localModuleInfo, semanticScan } from './semantic.ts';
+import { JS_TS, localModuleInfo, semanticScan, starExport } from './semantic.ts';
 
 export type ScanMode = 'fast' | 'deep' | 'hybrid';
 
@@ -216,11 +216,15 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
       const key = JSON.stringify([file, name]);
       if (visited.has(key)) return;
       visited.add(key);
-      const binding = facades.get(file)?.get(name);
+      const exports = facades.get(file);
+      if (!exports) return;
+      const explicit = exports.has(name);
+      if (!explicit && name === 'default') return;
+      const binding = exports.get(explicit ? name : starExport);
       if (!binding) return;
-      if (binding.module === 'crypto' || binding.module === 'node:crypto') return binding.name;
+      if (explicit) name = binding.name;
+      if (binding.module === 'crypto' || binding.module === 'node:crypto') return name;
       module = binding.module;
-      name = binding.name;
     }
   }
   for (const { file, text } of pending) {
