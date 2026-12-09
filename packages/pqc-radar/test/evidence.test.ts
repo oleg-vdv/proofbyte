@@ -130,3 +130,65 @@ test('Java digest wrappers report literal-selection locations and conservative e
   assert.ok(deep.occurrences.every(r => r.confidence === 'MEDIUM' && r.status === 'Candidate'));
   assert.equal(buildEvidence(scan(root, 'hybrid')).occurrences.filter(r => r.file === 'Digest.java' && r.line === 13).length, 1);
 });
+
+test('resolves explicit relative imports from a value-only crypto re-export facade', t => {
+  const { root, write } = project(t);
+  write('z.mjs', "export { createHash as digest } from 'node:crypto';");
+  write('other.mjs', "export function digest(name) { return name; }");
+  write('a.mjs', [
+    "import { digest as hash } from './z.mjs';",
+    "import { digest as other } from './other.mjs';",
+    "hash('sha256'); other('md5');",
+    "function shadow(hash) { hash('md5'); }",
+  ].join('\n'));
+  for (const mode of ['hybrid', 'deep'] as const) {
+    const found = buildEvidence(scan(root, mode)).occurrences;
+    assert.deepEqual(found.map(r => [r.file, r.line, r.algorithm]), [['a.mjs', 3, 'SHA-2']]);
+  }
+});
+
+test('traces aliases across re-export chains and terminates on cyclic bindings', t => {
+  const { root, write } = project(t);
+  write('first.mjs', "export { a as digest, loop } from './second.mjs';");
+  write('second.mjs', "export { createHash as a } from 'node:crypto'; export { loop } from './first.mjs';");
+  write('app.mjs', "import { digest, loop } from './first.mjs'; digest('sha256'); loop('md5');");
+  for (const mode of ['deep', 'hybrid'] as const) {
+    const result = buildEvidence(scan(root, mode));
+    assert.deepEqual(result.occurrences.map(row => [row.file, row.algorithm]), [['app.mjs', 'SHA-2']]);
+  }
+});
+
+test('mixed modules preserve only unambiguous crypto re-exports', t => {
+  const { root, write } = project(t);
+  write('mixed.mjs', [
+    "export { createHash as hash, createHash as collision } from 'node:crypto';",
+    "export function local(value) { return value; }",
+    "export const collision = local;",
+    "export class Helper {}",
+  ].join('\n'));
+  write('valid.mjs', "export function local(x) {return x;} export {createHash as digest} from 'crypto';");
+  write('consumer.mjs', [
+    "import { digest, local } from './valid.mjs';",
+    "import { collision } from './mixed.mjs';",
+    "digest('sha256'); local('md5'); collision('md5');",
+  ].join('\n'));
+  for (const mode of ['deep', 'hybrid'] as const) {
+    assert.deepEqual(buildEvidence(scan(root, mode)).occurrences.map(row => [row.file, row.algorithm]),
+      [['consumer.mjs', 'SHA-2']]);
+  }
+});
+
+test('star exports preserve local overrides, named aliases and ambiguous sources', t => {
+  const { root, write } = project(t);
+  write('base.mjs', "export * from 'node:crypto'; export function createHash(x) {return x;}");
+  write('chain.mjs', "export * from './base.mjs'; export {createHash as digest} from 'crypto';");
+  write('ambiguous.mjs', "export * from './base.mjs'; export * from 'crypto';");
+  write('consumer.mjs', [
+    "import { digest, createHash, generateKeyPairSync as pair } from './chain.mjs';",
+    "import { createHash as unknown } from './ambiguous.mjs';",
+    "digest('sha256'); createHash('md5'); unknown('sha1'); pair('rsa');",
+  ].join('\n'));
+  for (const mode of ['deep', 'hybrid'] as const) {
+    assert.deepEqual(buildEvidence(scan(root, mode)).occurrences.map(row => row.algorithm), ['SHA-2', 'RSA']);
+  }
+});

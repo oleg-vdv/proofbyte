@@ -39,7 +39,48 @@ export const semanticRules: CryptoPattern[] = [...new Set([
 });
 const byAlgorithm = new Map(semanticRules.map((rule) => [rule.algorithm, rule]));
 
-export function semanticScan(file: string, text: string): { findings: Finding[]; malformed: boolean } {
+export const starExport = Symbol('star export');
+
+export function localModuleInfo(file: string, text: string) {
+  const imports = ts.preProcessFile(text).importedFiles;
+  const needsLocal = imports.some(item => /^\.{1,2}\//.test(item.fileName));
+  const bindings = new Map<string | typeof starExport, { module: string; name: string } | null>();
+  if (imports.length && text.includes('export')) {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const localExports = new Set<string>();
+    for (const stmt of source.statements) {
+      if (ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt) || ts.isVariableStatement(stmt)) {
+        if (!stmt.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (stmt.modifiers.some(mod => mod.kind === ts.SyntaxKind.DefaultKeyword)) localExports.add('default');
+        else if (ts.isVariableStatement(stmt)) {
+          for (const decl of stmt.declarationList.declarations) {
+            if (!ts.isIdentifier(decl.name)) return { needsLocal };
+            localExports.add(decl.name.text);
+          }
+        } else if (stmt.name) localExports.add(stmt.name.text);
+        continue;
+      }
+      if (!ts.isExportDeclaration(stmt) || stmt.isTypeOnly || !stmt.moduleSpecifier ||
+          !ts.isStringLiteral(stmt.moduleSpecifier)) return { needsLocal };
+      if (!stmt.exportClause) {
+        const previous = bindings.get(starExport);
+        if (previous === undefined) bindings.set(starExport, { module: stmt.moduleSpecifier.text, name: '' });
+        else if (previous?.module !== stmt.moduleSpecifier.text) bindings.set(starExport, null);
+        continue;
+      }
+      if (!ts.isNamedExports(stmt.exportClause)) return { needsLocal };
+      for (const spec of stmt.exportClause.elements) {
+        if (spec.isTypeOnly) continue;
+        if (bindings.has(spec.name.text)) return { needsLocal };
+        bindings.set(spec.name.text, { module: stmt.moduleSpecifier.text, name: (spec.propertyName ?? spec.name).text });
+      }
+    }
+    for (const name of localExports) bindings.set(name, null);
+  }
+  return { needsLocal, bindings };
+}
+
+export function semanticScan(file: string, text: string, resolveLocal?: (module: string, name: string) => string | undefined): { findings: Finding[]; malformed: boolean } {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const options = { allowJs: true, noLib: true, noResolve: true };
   // The host serves only the supplied source. Discovery never loads project configs or imports.
@@ -124,8 +165,9 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
     if (declaration && ts.isImportSpecifier(declaration)) {
       const clause = declaration.parent.parent;
       const module = clause.parent.moduleSpecifier;
-      if (!declaration.isTypeOnly && !clause.isTypeOnly && ts.isStringLiteral(module) && sources.has(module.text)) {
-        return (declaration.propertyName ?? declaration.name).text;
+      if (!declaration.isTypeOnly && !clause.isTypeOnly && ts.isStringLiteral(module) ) {
+        const name = (declaration.propertyName ?? declaration.name).text;
+        return sources.has(module.text) ? name : resolveLocal?.(module.text, name);
       }
     }
     const init = initializer(node);
@@ -165,7 +207,7 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
               'dataflow_resolved' : 'resolved_symbol',
             confidence: algorithm ? 'HIGH' : 'MEDIUM',
             status: algorithm ? 'Statically verified' : 'Unknown',
-            rationale: algorithm ? 'Resolved a file-local binding to a Node crypto API' :
+            rationale: algorithm ? 'Resolved an imported binding to a Node crypto API' :
               'Resolved a Node crypto API; algorithm value is dynamic or outside the registry mapping',
           }),
         });

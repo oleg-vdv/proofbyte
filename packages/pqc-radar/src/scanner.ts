@@ -1,10 +1,10 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { basename, extname, join, relative, sep as processPathSeparator } from 'node:path';
+import { basename, extname, join, posix, relative, sep as processPathSeparator } from 'node:path';
 import { javaDigests } from './java-digest.ts';
 import { tlsProtocols } from './config.ts';
 import { evidence, type Evidence } from './evidence.ts';
 import { CRYPTO_MATERIAL_EXTENSIONS, PATTERNS, SCAN_EXTENSIONS, type CryptoPattern } from './patterns.ts';
-import { JS_TS, semanticScan } from './semantic.ts';
+import { JS_TS, localModuleInfo, semanticScan, starExport } from './semantic.ts';
 
 export type ScanMode = 'fast' | 'deep' | 'hybrid';
 
@@ -63,6 +63,25 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
   let scannedFiles = 0;
   let entriesLeft = MAX_ENTRIES;
 
+  const facades = new Map<string, NonNullable<ReturnType<typeof localModuleInfo>['bindings']>>();
+  const pending: { file: string; text: string }[] = [];
+  let bufferedBytes = 0;
+
+  function analyze(file: string, text: string, resolveLocal?: (module: string, name: string) => string | undefined) {
+    try {
+      const result = semanticScan(file, text, resolveLocal);
+      if (!result.malformed) {
+        coverage.semanticFiles++;
+        for (const finding of result.findings) findings.push(finding);
+        return true;
+      }
+      diagnostics.push({ file, reason: 'JavaScript/TypeScript syntax errors' });
+    } catch {
+      diagnostics.push({ file, reason: 'JavaScript/TypeScript parser could not analyze this file' });
+    }
+    return false;
+  }
+
   function inspect(path: string, file: string, name: string) {
     const ext = extname(name).toLowerCase();
     const config = CONFIG_EXTENSIONS.has(ext) || name === '.htaccess';
@@ -89,11 +108,13 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
     scannedFiles++;
     if (semantic) {
       try {
-        const result = semanticScan(file, text);
-        if (result.malformed) diagnostics.push({ file, reason: 'JavaScript/TypeScript syntax errors' });
-        else {
-          coverage.semanticFiles++;
-          findings.push(...result.findings);
+        const info = localModuleInfo(file, text);
+        if (info.needsLocal && !info.bindings?.size && bufferedBytes + Buffer.byteLength(text) <= 16_000_000) {
+          pending.push({ file, text });
+          bufferedBytes += Buffer.byteLength(text);
+        } else {
+          if (info.needsLocal && !info.bindings?.size) diagnostics.push({ file, reason: 'Cross-file analysis input budget exceeded' });
+          if (analyze(file, text) && info.bindings?.size) facades.set(file, info.bindings);
         }
       } catch {
         diagnostics.push({ file, reason: 'JavaScript/TypeScript parser could not analyze this file' });
@@ -185,6 +206,30 @@ export function scan(root: string, mode: ScanMode = 'fast'): ScanResult {
   if (rootStat?.isDirectory()) walk(root, 0);
   else if (rootStat?.isFile()) inspect(root, basename(root), basename(root));
   else if (rootStat) diagnostics.push({ file: '.', reason: 'Target must be a regular file or directory' });
+  function resolveExport(file: string, module: string, name: string) {
+    const visited = new Set<string>();
+    for (let depth = 0; depth < 32; depth++) {
+      if (!/^(?:\.\/|(?:\.\.\/)+)[^/]+/.test(module) || /[\\%?#]/.test(module) ||
+          /\/\.{1,2}(?:\/|$)/.test(module.replace(/^(?:\.\.\/)+/, '')) ||
+          /\.d\.[cm]?ts$/i.test(module)) return;
+      file = posix.join(posix.dirname(file), module);
+      const key = JSON.stringify([file, name]);
+      if (visited.has(key)) return;
+      visited.add(key);
+      const exports = facades.get(file);
+      if (!exports) return;
+      const explicit = exports.has(name);
+      if (!explicit && name === 'default') return;
+      const binding = exports.get(explicit ? name : starExport);
+      if (!binding) return;
+      if (explicit) name = binding.name;
+      if (binding.module === 'crypto' || binding.module === 'node:crypto') return name;
+      module = binding.module;
+    }
+  }
+  for (const { file, text } of pending) {
+    analyze(file, text, (module, name) => resolveExport(file, module, name));
+  }
   if (entriesLeft < 0) diagnostics.push({ file: '.', reason: 'Directory entry limit reached' });
   return { root, scannedFiles, findings, materials, mode, coverage, diagnostics };
 }
