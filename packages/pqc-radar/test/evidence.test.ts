@@ -130,3 +130,19 @@ test('Java digest wrappers report literal-selection locations and conservative e
   assert.ok(deep.occurrences.every(r => r.confidence === 'MEDIUM' && r.status === 'Candidate'));
   assert.equal(buildEvidence(scan(root, 'hybrid')).occurrences.filter(r => r.file === 'Digest.java' && r.line === 13).length, 1);
 });
+
+test('resolves explicit relative imports from a value-only crypto re-export facade', t => {
+  const { root, write } = project(t);
+  write('z.mjs', "export { createHash as digest } from 'node:crypto';");
+  write('other.mjs', "export function digest(name) { return name; }");
+  write('a.mjs', [
+    "import { digest as hash } from './z.mjs';",
+    "import { digest as other } from './other.mjs';",
+    "hash('sha256'); other('md5');",
+    "function shadow(hash) { hash('md5'); }",
+  ].join('\n'));
+  for (const mode of ['hybrid', 'deep'] as const) {
+    const found = buildEvidence(scan(root, mode)).occurrences;
+    assert.deepEqual(found.map(r => [r.file, r.line, r.algorithm]), [['a.mjs', 3, 'SHA-2']]);
+  }
+});

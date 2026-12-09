@@ -39,7 +39,28 @@ export const semanticRules: CryptoPattern[] = [...new Set([
 });
 const byAlgorithm = new Map(semanticRules.map((rule) => [rule.algorithm, rule]));
 
-export function semanticScan(file: string, text: string): { findings: Finding[]; malformed: boolean } {
+export function localModuleInfo(file: string, text: string) {
+  const imports = ts.preProcessFile(text).importedFiles;
+  const needsLocal = imports.some(item => /^\.{1,2}\//.test(item.fileName));
+  const bindings = new Map<string, string>();
+  if (imports.some(item => sources.has(item.fileName)) && text.includes('export')) {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    // Index value-only facades. Mixed declarations may shadow or conflict with an export.
+    for (const stmt of source.statements) {
+      if (!ts.isExportDeclaration(stmt) || stmt.isTypeOnly || !stmt.moduleSpecifier ||
+          !ts.isStringLiteral(stmt.moduleSpecifier) || !sources.has(stmt.moduleSpecifier.text) ||
+          !stmt.exportClause || !ts.isNamedExports(stmt.exportClause)) return { needsLocal };
+      for (const spec of stmt.exportClause.elements) {
+        if (spec.isTypeOnly) continue;
+        if (bindings.has(spec.name.text)) return { needsLocal };
+        bindings.set(spec.name.text, (spec.propertyName ?? spec.name).text);
+      }
+    }
+  }
+  return { needsLocal, bindings };
+}
+
+export function semanticScan(file: string, text: string, resolveLocal?: (module: string, name: string) => string | undefined): { findings: Finding[]; malformed: boolean } {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const options = { allowJs: true, noLib: true, noResolve: true };
   // The host serves only the supplied source. Discovery never loads project configs or imports.
@@ -124,8 +145,9 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
     if (declaration && ts.isImportSpecifier(declaration)) {
       const clause = declaration.parent.parent;
       const module = clause.parent.moduleSpecifier;
-      if (!declaration.isTypeOnly && !clause.isTypeOnly && ts.isStringLiteral(module) && sources.has(module.text)) {
-        return (declaration.propertyName ?? declaration.name).text;
+      if (!declaration.isTypeOnly && !clause.isTypeOnly && ts.isStringLiteral(module) ) {
+        const name = (declaration.propertyName ?? declaration.name).text;
+        return sources.has(module.text) ? name : resolveLocal?.(module.text, name);
       }
     }
     const init = initializer(node);
@@ -165,7 +187,7 @@ export function semanticScan(file: string, text: string): { findings: Finding[];
               'dataflow_resolved' : 'resolved_symbol',
             confidence: algorithm ? 'HIGH' : 'MEDIUM',
             status: algorithm ? 'Statically verified' : 'Unknown',
-            rationale: algorithm ? 'Resolved a file-local binding to a Node crypto API' :
+            rationale: algorithm ? 'Resolved an imported binding to a Node crypto API' :
               'Resolved a Node crypto API; algorithm value is dynamic or outside the registry mapping',
           }),
         });
