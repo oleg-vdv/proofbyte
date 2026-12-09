@@ -45,8 +45,19 @@ export function localModuleInfo(file: string, text: string) {
   const bindings = new Map<string, { module: string; name: string }>();
   if (imports.length && text.includes('export')) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-    // Index value-only facades. Mixed declarations may shadow or conflict with an export.
+    const localExports = new Set<string>();
     for (const stmt of source.statements) {
+      if (ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt) || ts.isVariableStatement(stmt)) {
+        if (!stmt.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword)) continue;
+        if (stmt.modifiers.some(mod => mod.kind === ts.SyntaxKind.DefaultKeyword)) localExports.add('default');
+        else if (ts.isVariableStatement(stmt)) {
+          for (const decl of stmt.declarationList.declarations) {
+            if (!ts.isIdentifier(decl.name)) return { needsLocal };
+            localExports.add(decl.name.text);
+          }
+        } else if (stmt.name) localExports.add(stmt.name.text);
+        continue;
+      }
       if (!ts.isExportDeclaration(stmt) || stmt.isTypeOnly || !stmt.moduleSpecifier ||
           !ts.isStringLiteral(stmt.moduleSpecifier) ||
           !stmt.exportClause || !ts.isNamedExports(stmt.exportClause)) return { needsLocal };
@@ -56,6 +67,7 @@ export function localModuleInfo(file: string, text: string) {
         bindings.set(spec.name.text, { module: stmt.moduleSpecifier.text, name: (spec.propertyName ?? spec.name).text });
       }
     }
+    for (const name of localExports) bindings.delete(name);
   }
   return { needsLocal, bindings };
 }

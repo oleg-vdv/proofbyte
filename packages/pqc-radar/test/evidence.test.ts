@@ -157,3 +157,23 @@ test('traces aliases across re-export chains and terminates on cyclic bindings',
     assert.deepEqual(result.occurrences.map(row => [row.file, row.algorithm]), [['app.mjs', 'SHA-2']]);
   }
 });
+
+test('mixed modules preserve only unambiguous crypto re-exports', t => {
+  const { root, write } = project(t);
+  write('mixed.mjs', [
+    "export { createHash as hash, createHash as collision } from 'node:crypto';",
+    "export function local(value) { return value; }",
+    "export const collision = local;",
+    "export class Helper {}",
+  ].join('\n'));
+  write('valid.mjs', "export function local(x) {return x;} export {createHash as digest} from 'crypto';");
+  write('consumer.mjs', [
+    "import { digest, local } from './valid.mjs';",
+    "import { collision } from './mixed.mjs';",
+    "digest('sha256'); local('md5'); collision('md5');",
+  ].join('\n'));
+  for (const mode of ['deep', 'hybrid'] as const) {
+    assert.deepEqual(buildEvidence(scan(root, mode)).occurrences.map(row => [row.file, row.algorithm]),
+      [['consumer.mjs', 'SHA-2']]);
+  }
+});
